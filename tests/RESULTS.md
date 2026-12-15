@@ -12,6 +12,18 @@ The current version is **0.25.0-beta.1**. Earlier 1.x–2.x labels below identif
 historical development snapshots, not stable support guarantees. Current scope,
 known issues and release criteria are tracked in [beta status](../docs/STATUS.md).
 
+## Wayland desktop layer (2026-12-15)
+
+On headless Sway, a Quickshell widget on the bottom layer was visible before
+starting a local test video. With the published beta, both `--apply` and
+`--restore` covered the widget. With the patch, the widget stayed visible
+and video frames continued to change after each command. Sway reported the
+wallpaper on the bottom layer before the fix and the background layer after it.
+
+All 24 CTest checks passed, including the native and awww launch plans.
+The graphical check used a simulated monitor listing and a real Wayland
+surface. It did not exercise the login screen or a physical monitor reconnect.
+
 ## Consolidated beta — 2026-11-21 (0.25.0-beta.1)
 
 - Rebuilt the application with the full canonical beta identity. **24/24 CTest

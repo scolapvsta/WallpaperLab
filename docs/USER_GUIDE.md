@@ -205,6 +205,11 @@ in local XDG state. Each output has a separate capture and a shared animation
 start signal after renderer readiness. Mirror mode shares the normalized pointer
 origin. Iris edges are antialiased and reach the farthest corner.
 
+Native Wayland wallpapers use the background layer so shell widgets on the
+bottom layer stay visible when you change wallpapers. If you use Caelestia's
+desktop clock or audio visualiser, disable its own wallpaper and leave the
+widgets enabled.
+
 On Hyprland, an in-memory rule for `wallpaper-lab-background` prevents compositor
 slide/fade animations from adding to the app's transition. It is reapplied at
 renderer startup and does not edit compositor configuration files.
