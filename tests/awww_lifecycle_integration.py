@@ -70,7 +70,10 @@ else:os.execv(os.environ['AWWW_TEST_PYTHON'],[os.environ['AWWW_TEST_PYTHON']]+sy
         (project/'project.json').write_text(json.dumps({'title':f'Image {n}','type':'web','file':'index.html','lab_origin':'local','lab_media_kind':'image','lab_width':1920,'lab_height':1080}))
         (project/'index.html').write_text('<img src="media.png">')
         (project/'media.png').write_bytes(b'fixture handled by fake daemon')
+    native = json.loads(run('--plan', 'image0').stdout)
+    assert '--layer' in native and native[native.index('--layer') + 1] == 'background', native
     save()
+    assert '--layer' not in json.loads(run('--plan', 'image0').stdout)
     (root/'config/caelestia').mkdir()
     hook='awww img "$WALLPAPER_PATH" --transition-step 2 --transition-type outer --transition-duration 2 --transition-fps 144 --transition-pos $(hyprctl cursorpos | tr -d \' \') --invert-y && printf \'%s\' "$WALLPAPER_PATH"'
     (root/'config/caelestia/cli.json').write_text(json.dumps({'wallpaper':{'postHook':hook}}))
