@@ -45,7 +45,8 @@ Checks on the rebuilt beta without external offload overrides:
 - Tested isolated session starts with Automatic, NVIDIA and Intel graphics.
   With each explicit choice, forced Mesa software rendering on a replacement.
   The new renderer exited before readiness. The prior PID, start time and
-  preferences were preserved. No reboot or system-wide GPU change was needed.
+  preferences were preserved. The replacement log has its own file so shutdown
+  messages cannot overwrite its GPU diagnostic. No reboot or system-wide GPU change was needed.
 - Catalog scan, scene/video previews, foreign-process protection and all six
   video/web output checks at 100%, 75% and 50% passed.
 

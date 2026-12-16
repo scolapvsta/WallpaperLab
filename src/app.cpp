@@ -35,6 +35,7 @@
 #include <iostream>
 #include <iomanip>
 #include <spawn.h>
+#include <system_error>
 #include <sstream>
 #include <set>
 #include <sys/file.h>
@@ -289,9 +290,13 @@ std::string launch(Item item,json prefs,bool preview,int direction=0,int startup
         ready=stateDir()/("ready-"+std::to_string(getpid())+"-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
         args.insert(args.begin()+2,{"--ready-file",ready.string()});
         std::vector<char*> av;for(auto&s:args)av.push_back(s.data());av.push_back(nullptr);
-        posix_spawn_file_actions_t fa;posix_spawn_file_actions_init(&fa);
         auto log=(stateDir()/(preview?"preview.log":"renderer.log")).string();
-        posix_spawn_file_actions_addopen(&fa,STDOUT_FILENO,log.c_str(),O_CREAT|O_WRONLY|O_TRUNC,0600);
+        // The retiring renderer may still write shutdown messages to its open file.
+        // Give its replacement a fresh inode so those writes cannot corrupt diagnostics.
+        if(unlink(log.c_str())!=0 && errno!=ENOENT)
+            throw std::system_error(errno,std::generic_category(),log);
+        posix_spawn_file_actions_t fa;posix_spawn_file_actions_init(&fa);
+        posix_spawn_file_actions_addopen(&fa,STDOUT_FILENO,log.c_str(),O_CREAT|O_WRONLY|O_EXCL,0600);
         posix_spawn_file_actions_adddup2(&fa,STDOUT_FILENO,STDERR_FILENO);
         posix_spawn_file_actions_addopen(&fa,STDIN_FILENO,"/dev/null",O_RDONLY,0);
         posix_spawnattr_t attr;posix_spawnattr_init(&attr);posix_spawnattr_setflags(&attr,POSIX_SPAWN_SETSID);

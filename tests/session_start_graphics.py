@@ -86,6 +86,9 @@ try:
     assert not json.loads(run('--autostart','off'))['enabled']
     assert status()['pid']==first['pid']
     run('--stop')
+    if args.gpu:
+        # The previous renderer's shutdown must not overwrite the failed attempt.
+        assert 'refusing fallback renderer' in log.read_text()
     run('--session-start')
     assert not status()['alive']
     print('Restore, duplicate suppression, disable and settings preservation passed')
