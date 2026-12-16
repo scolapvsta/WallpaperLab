@@ -8,9 +8,32 @@ outside Git under `local/` or isolated XDG directories.
 
 ## Current beta baseline
 
-The current version is **0.28.0-beta.1**. Earlier 1.x–2.x labels below identify
+The current version is **0.28.1-beta.1**. Earlier 1.x–2.x labels below identify
 historical development snapshots, not stable support guarantees. Current scope,
 known issues and release criteria are tracked in [beta status](../docs/STATUS.md).
+
+## Session restore and login handoff — 2026-12-16 (0.28.1-beta.1)
+
+- Passed 25/25 CTest cases including opt-in migration, custom file preservation,
+  display refresh, panel selection, login arguments, mock authentication and
+  deployment rollback. The user target passed systemd ordering verification.
+- Catalog scan returned 137 entries. Video and scene previews passed and the
+  foreign process guard preserved an unrelated process.
+- The XDG generator produced one restore service. An isolated graphical launch
+  succeeded without XDG_SESSION_TYPE and with an unavailable PulseAudio socket
+  and dummy SDL audio. Repeated invocation, forced software fallback rejection,
+  disabling and settings preservation passed on NVIDIA PRIME.
+- One 1080p Hyprland display, native scene at 15 FPS, lightweight mode, muted,
+  RTX 2050, Caelestia palette publication stubbed. In one cached launch the
+  controller submitted a background after 56 ms and reported the animated
+  renderer ready after 600 ms. The private sample used about 675 KiB and was
+  removed when startup was disabled. This measures time from process launch,
+  excluding authentication, display switching and physical scanout.
+- Verified generated Lua and a nested Hyprland login preview with the normal
+  desktop audio server unavailable. The playback detector previously blocked
+  during startup. The updated preview reached the login ready marker and the
+  nested compositor exited cleanly. Physical reboot, real authentication and
+  multi-display transitions remain unverified for this build.
 
 ## Login resolution, input and setup — 2026-12-16 (0.28.0-beta.1)
 

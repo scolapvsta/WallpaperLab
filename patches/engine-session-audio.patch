@@ -1,0 +1,50 @@
+diff --git a/src/WallpaperEngine/Audio/Drivers/Detectors/PulseAudioPlayingDetector.cpp b/src/WallpaperEngine/Audio/Drivers/Detectors/PulseAudioPlayingDetector.cpp
+index 3d32b18..db6feaf 100644
+--- a/src/WallpaperEngine/Audio/Drivers/Detectors/PulseAudioPlayingDetector.cpp
++++ b/src/WallpaperEngine/Audio/Drivers/Detectors/PulseAudioPlayingDetector.cpp
+@@ -30,7 +30,7 @@ void defaultSinkInfoCallback (pa_context* context, const pa_server_info* info, v
+ 
+     pa_operation* op = pa_context_get_sink_input_info_list (context, sinkInputInfoCallback, userdata);
+ 
+-    pa_operation_unref (op);
++    if (op) pa_operation_unref (op);
+ }
+ 
+ PulseAudioPlayingDetector::PulseAudioPlayingDetector (
+@@ -42,11 +42,6 @@ PulseAudioPlayingDetector::PulseAudioPlayingDetector (
+     this->m_context = pa_context_new (this->m_mainloopApi, "wallpaperengine");
+ 
+     pa_context_connect (this->m_context, nullptr, PA_CONTEXT_NOFLAGS, nullptr);
+-
+-    // lock until pulseaudio allows connection
+-    while (pa_context_get_state (this->m_context) != PA_CONTEXT_READY) {
+-	pa_mainloop_iterate (this->m_mainloop, 1, nullptr);
+-    }
+ }
+ 
+ PulseAudioPlayingDetector::~PulseAudioPlayingDetector () {
+@@ -68,12 +63,24 @@ void PulseAudioPlayingDetector::update () {
+ 	return this->setIsPlaying (true);
+     }
+ 
++    // A login-time renderer can beat the user audio server. Progress the
++    // connection without stalling the first frame or waiting on failed sockets.
++    for (int i = 0; i < 16 && PA_CONTEXT_IS_GOOD (pa_context_get_state (m_context)) &&
++         pa_context_get_state (m_context) != PA_CONTEXT_READY; ++i) {
++        if (pa_mainloop_iterate (m_mainloop, 0, nullptr) <= 0) break;
++    }
++    if (pa_context_get_state (m_context) != PA_CONTEXT_READY) {
++        return this->setIsPlaying (false);
++    }
++
+     // reset playing state
+     this->setIsPlaying (false);
+ 
+     // start discovery of sinks
+     pa_operation* op = pa_context_get_server_info (this->m_context, defaultSinkInfoCallback, this);
+ 
++    if (!op) return;
++
+     // wait until all the operations are done
+     while (pa_operation_get_state (op) == PA_OPERATION_RUNNING) {
+ 	pa_mainloop_iterate (this->m_mainloop, 1, nullptr);

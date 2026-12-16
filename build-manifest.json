@@ -1,6 +1,6 @@
 {
   "project": "Wallpaper Lab",
-  "version": "0.28.0-beta.1",
+  "version": "0.28.1-beta.1",
   "date": "2026-12-16",
   "upstream_commits": {
     "engine": "b016d7d1fdcf4e5fd2f9c9fa420a8aaa07fee02d",
@@ -36,7 +36,8 @@
     "patches/engine-efficient-rendering.patch": "cd9fb3114de05b0b75d4562e194aeebaabbc3bb90050a015f279a42d3bfc911e",
     "patches/engine-render-quality.patch": "a6e8ef2a80b74edb4d44113f4ade306b920f50c81b7a27b16588017978edeb1a",
     "patches/engine-gpu-budget.patch": "a3782ad94e8b50a0e94eb8f5dd64914d068a0ca223cd173935006df96f8300cd",
-    "patches/engine-login-responsive.patch": "909e58aff9ad2f29037231a30e2ba01f186737ed04fe8f09e096c286c1843246"
+    "patches/engine-login-responsive.patch": "909e58aff9ad2f29037231a30e2ba01f186737ed04fe8f09e096c286c1843246",
+    "patches/engine-session-audio.patch": "054e0f0007b596c557c8a659d155dbb7ee067c40b8af3a50070965a23b57eb7d"
   },
   "runtime": "single application executable plus separately built engine shared library",
   "portable_dependencies": "local development prefix, not committed",

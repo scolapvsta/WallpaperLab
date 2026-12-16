@@ -216,6 +216,8 @@ int loginRun(const std::string& file,bool preview,bool windowed,const std::strin
         if(!windowed&&document.contains("prepared_wallpapers"))
             for(auto& [output,record]:document["prepared_wallpapers"].items())
                 outputLimits[output]=record.value("render_limit",std::string());
+        // A muted greeter must work without the desktop audio server.
+        if(document.value("muted",true))setenv("SDL_AUDIODRIVER","dummy",1);
         auto args=renderArguments(document,windowed);if(!windowed&&document.contains("render_layout"))args.insert(args.end(),{"--lab-layout",document["render_layout"].dump()});
         std::vector<char*> av;for(auto& arg:args)av.push_back(arg.data());av.push_back(nullptr);active=true;int code=engineMain(args.size(),av.data(),ready);active=false;auth.reset();wipe();return code;
     }catch(...){active=false;auth.reset();wipe();throw;}

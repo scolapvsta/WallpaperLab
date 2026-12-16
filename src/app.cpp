@@ -6,6 +6,7 @@
 #include "catalog.hpp"
 #include "preferences.hpp"
 #include "autostart.hpp"
+#include "session_frame.hpp"
 #include "project_properties.hpp"
 #include "project_source.hpp"
 #include "shortcuts.hpp"
@@ -119,7 +120,10 @@ void syncCaelestia(const Item& item,const json& prefs,bool alreadyLocked=false){
  try{
   // Prefer the actual rendered frame, including crop and image adjustments.
   // Fall back to the author's thumbnail when a paused renderer has no frame.
-  auto process=selectedRunning(sourcePrefs);if(owned(process)&&process.value("path",std::string())==item.path){int screen=std::clamp(sourcePrefs.value("screen",0),0,std::max(0,(int)monitors.size()-1));writeJson(feedDir()/"request.json",{{"path",item.path},{"output",monitors.empty()?"":monitors[screen]}});auto requested=fs::last_write_time(feedDir()/"request.json");for(int tries=0;tries<10;tries++){std::this_thread::sleep_for(std::chrono::milliseconds(40));try{auto frame=feedFrame(monitors.empty()?"":monitors[screen]);if(fs::last_write_time(frame)<requested)continue;std::ifstream input(frame,std::ios::binary);uint32_t header[5]={};input.read((char*)header,20);if(header[0]!=0x574c4631||header[1]!=process.at("pid").get<uint32_t>()||header[2]<1||header[3]<1||uint64_t(header[2])*header[3]>40000000)continue;std::vector<char> pixels(size_t(header[2])*header[3]*3);input.read(pixels.data(),pixels.size());if(!input)continue;capturedArtwork=stateDir()/"integrations"/("artwork-"+std::to_string(getpid())+"-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count())+".ppm");fs::create_directories(capturedArtwork.parent_path());std::ofstream ppm(capturedArtwork,std::ios::binary);ppm<<"P6\n"<<header[2]<<" "<<header[3]<<"\n255\n";ppm.write(pixels.data(),pixels.size());break;}catch(...){} }}
+  auto process=selectedRunning(sourcePrefs);if(owned(process)&&process.value("path",std::string())==item.path){int screen=std::clamp(sourcePrefs.value("screen",0),0,std::max(0,(int)monitors.size()-1));writeJson(feedDir()/"request.json",{{"path",item.path},{"output",monitors.empty()?"":monitors[screen]}});auto requested=fs::last_write_time(feedDir()/"request.json");for(int tries=0;tries<10;tries++){std::this_thread::sleep_for(std::chrono::milliseconds(40));try{auto frame=feedFrame(monitors.empty()?"":monitors[screen]);if(fs::last_write_time(frame)<requested)continue;std::ifstream input(frame,std::ios::binary);uint32_t header[5]={};input.read((char*)header,20);if(header[0]!=0x574c4631||header[1]!=process.at("pid").get<uint32_t>()||header[2]<1||header[3]<1||uint64_t(header[2])*header[3]>40000000)continue;std::vector<char> pixels(size_t(header[2])*header[3]*3);input.read(pixels.data(),pixels.size());if(!input)continue;
+  if(monitors.size()==1&&startupEnabled())
+      cacheSessionFrame(stateDir()/"startup-frame.bin",item.path,header[2],header[3],pixels.data());
+  capturedArtwork=stateDir()/"integrations"/("artwork-"+std::to_string(getpid())+"-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count())+".ppm");fs::create_directories(capturedArtwork.parent_path());std::ofstream ppm(capturedArtwork,std::ios::binary);ppm<<"P6\n"<<header[2]<<" "<<header[3]<<"\n255\n";ppm.write(pixels.data(),pixels.size());break;}catch(...){} }}
  }catch(...){}
  try{if(!fs::is_regular_file(stateDir()/"integrations/caelestia-runtime.json"))prepareCaelestia();std::unique_ptr<ControllerLock> publicationLock;bool published=updateCaelestia(capturedArtwork.empty()?item.preview:capturedArtwork.string(),true,[&]{if(!alreadyLocked)try{publicationLock=std::make_unique<ControllerLock>();}catch(...){return false;}auto latest=loadSettings();if(!latest.value("caelestia_enabled",false)||latest.value("caelestia_palette",0)!=prefs.value("caelestia_palette",0)||latest.value("caelestia_mode",0)!=prefs.value("caelestia_mode",0))return false;if(latest.value("caelestia_output",std::string())!=prefs.value("caelestia_output",std::string()))return false;auto active=selectedRunning(paletteSelection(latest));return owned(active)&&active.value("path",std::string())==item.path;},prefs.value("caelestia_palette",0),prefs.value("caelestia_mode",0));if(published){std::lock_guard statusLock(integrationStatusMutex);writeJson(stateDir()/"integration-status.json",{{"ok",true}});}}
  catch(const std::exception& e){try{std::lock_guard statusLock(integrationStatusMutex);writeJson(stateDir()/"integration-status.json",{{"ok",false},{"error",e.what()}});}catch(...){}}
@@ -275,6 +279,11 @@ std::string launch(Item item,json prefs,bool preview,int direction=0,int startup
             auto active=selectedRunning(prefs);item=items.at(nextCarouselItem(loadCarousel(),items,owned(active)?active.value("path",std::string()):prefs.value("path",std::string()),direction));
             if(owned(active)&&active.value("path",std::string())==item.path)return {};
         }
+        SessionFrame firstFrame;
+        if(atLogin&&monitors.size()==1&&prefs.value("caelestia_enabled",false)&&!usesAwww(item,prefs)){
+            if(firstFrame.show(stateDir()/"startup-frame.bin",item.path))
+                std::cerr<<"Wallpaper Lab: startup frame submitted\n";
+        }
         auto args=renderArgs(item,prefs,preview);
         if(!atLogin&&!preview&&!prefs.value("lightweight",false)&&!usesAwww(item,prefs)&&prefs.value("transition_type",0)>0&&!prefs.value("reduce_motion",false)){
          fs::create_directories(feedDir());
@@ -313,6 +322,8 @@ std::string launch(Item item,json prefs,bool preview,int direction=0,int startup
             std::this_thread::sleep_for(std::chrono::milliseconds(15));
         }
         if(!success)throw std::runtime_error("Timeout del renderer; wallpaper precedente conservato. Log: "+log);
+        firstFrame.close();
+        if(atLogin)std::cerr<<"Wallpaper Lab: desktop renderer ready\n";
         json process={{"pid",pid},{"start",startTime(pid)},{"path",item.path},{"title",item.title}};
         if(!preview&&usesAwww(item,prefs)){auto command=json::parse(args.back()).get<std::vector<std::string>>();process["backend"]="awww";process["image"]=command.at(2);process["awww_outputs"]=command.at(4);}
         fs::remove(ready);
@@ -388,6 +399,8 @@ void restoreSession(){
     // Hyprland is not a registered OnlyShowIn value. Check the actual session
     // instead, before querying monitors or reading any project.
     if(!getenv("HYPRLAND_INSTANCE_SIGNATURE") || !getenv("WAYLAND_DISPLAY") || !startupEnabled())return;
+    // Hyprland imports its sockets into systemd, but not always the session type.
+    setenv("XDG_SESSION_TYPE","wayland",1);
     init(false,false,false,true);
     if(monitors.empty())throw std::runtime_error("No active display for wallpaper restore");
     std::vector<std::pair<int,std::string>> targets;
@@ -907,10 +920,11 @@ int main(int argc,char**argv) {
         if(argc>1&&std::string(argv[1])=="--version"){std::cout<<"Wallpaper Lab "<<WALLPAPER_LAB_VERSION<<'\n';return 0;}
         if(argc==2&&std::string_view(argv[1])=="--session-start"){restoreSession();return 0;}
         if(argc>1&&std::string_view(argv[1])=="--autostart"){
-            if(argc!=3)throw std::invalid_argument("Usage: --autostart on|off|status");
+            if(argc!=3)throw std::invalid_argument("Usage: --autostart on|off|status|repair");
             std::string_view action=argv[2];
             if(action=="on"||action=="off")setStartup(action=="on");
-            else if(action!="status")throw std::invalid_argument("Usage: --autostart on|off|status");
+            else if(action=="repair")setStartup(true,true);
+            else if(action!="status")throw std::invalid_argument("Usage: --autostart on|off|status|repair");
             std::cout<<json{{"enabled",startupEnabled()}}.dump()<<'\n';return 0;
         }
         if(argc>1&&std::string(argv[1])=="--status"){auto p=running();bool alive=owned(p);if(p.contains("outputs"))for(auto& [name,child]:p["outputs"].items())alive=alive||owned(child);p["alive"]=alive;std::cout<<p.dump(2)<<'\n';return 0;}

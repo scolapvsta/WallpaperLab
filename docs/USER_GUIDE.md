@@ -1,6 +1,6 @@
 # Wallpaper Lab user guide
 
-This guide describes **0.28.0-beta.1**, a pre-1.0 testing release. See
+This guide describes **0.28.1-beta.1**, a pre-1.0 testing release. See
 [beta status and known issues](STATUS.md) for verified scope and current limits.
 
 For installation, updates, rollback and removal, see the [installation guide](BETA.md).
@@ -17,15 +17,25 @@ For separate wallpapers the controller starts one renderer per assigned output.
 Missing or disconnected outputs keep their saved assignments. Repeated starts
 skip running wallpapers. Turning the option off leaves the current session alone.
 
-This feature requires a session that runs XDG autostart entries, the installed
-user launcher and accessible project files. It leaves boot, the login greeter,
-Hyprland configuration and shortcuts unchanged. The managed file lives at
-`$XDG_CONFIG_HOME/autostart/wallpaper-lab.desktop`, normally under `~/.config`.
-The app will not overwrite a custom or edited entry. Before disabling it, the
-app saves the entry in its configuration backup directory. If a custom entry
-or startup script already starts the renderer, keep just one method enabled.
+The installed launcher and project files must be available at sign-in.
+The app creates `$XDG_CONFIG_HOME/autostart/wallpaper-lab.desktop` and a user
+systemd drop-in at `systemd/user/hyprland-session.target.d/50-wallpaper-lab.conf`
+under the same config directory. This requests the same generated service on
+plain Hyprland, even when general XDG autostart is inactive. Other XDG apps
+and personal Hyprland scripts are left alone. Upgrades repair an existing managed
+opt-in. Custom entries are preserved. Managed files are backed up before removal.
+If a startup script already starts the renderer, keep just one method enabled.
 The equivalent commands are `wallpaper-lab --autostart status`, `--autostart on`
 and `--autostart off`. Manual `--restore` still works independently.
+
+With Caelestia integration enabled and one display, the native renderer can reuse
+a small wallpaper frame from the last palette capture. A temporary background
+shows it while the animated scene loads. It contains only wallpaper pixels and a
+project identifier. Disabling startup removes the private
+`$XDG_STATE_HOME/wallpaper-lab/startup-frame.bin` file. No extra screenshots or
+resident services are required. Missing frames, a changed wallpaper path or
+aspect ratio and unsupported Wayland protocols skip this step. The cached frame
+can reflect earlier edits until the next successful palette capture.
 
 | Setting | Default | Effect |
 | --- | --- | --- |

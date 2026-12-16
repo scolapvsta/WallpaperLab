@@ -131,7 +131,7 @@ fs::path prepare(const json& document,const Item& item,const json& desktop,const
         }
         d["project"]=project.string();d["assets"]=item.origin=="local"&&item.type!="scene"?project.string():assetsPath();
         if(!fs::is_directory(d["assets"].get<std::string>()))throw std::invalid_argument("Wallpaper Engine assets are unavailable");
-        try{auto rows=capture({"hyprctl","monitors","-j"});if(!rows.empty()){d["monitors"]=json::array();for(auto& row:json::parse(rows.front())){json screen;for(auto key:{"name","width","height","x","y","scale","transform"})if(row.contains(key))screen[key]=row[key];d["monitors"].push_back(screen);}}}catch(...){}
+        try{auto rows=capture({"hyprctl","monitors","-j"});if(!rows.empty()){d["monitors"]=json::array();for(auto& row:json::parse(rows.front())){json screen;for(auto key:{"name","width","height","x","y","scale","transform","refreshRate"})if(row.contains(key))screen[key]=row[key];d["monitors"].push_back(screen);}}}catch(...){}
         const auto screens=parseDisplays(d.value("monitors",json::array()));
         d["render_limit"]=loginLimit(loginOutput(screens,d),desktop,d,item.path);
         d["language"]=desktop.value("language",std::string("en"));d["outputs"]=outputs;d["title"]=item.title;d["renderer"]=fs::read_symlink("/proc/self/exe").string();
@@ -160,7 +160,7 @@ fs::path prepare(const json& document,const Item& item,const json& desktop,const
     }catch(...){std::error_code ec;fs::remove_all(dir,ec);throw;}
 }
 std::vector<std::string> renderArguments(const json& d,bool windowed){
-    std::vector<std::string> a={d.at("renderer"),"--assets-dir",d.at("assets"),"--fps",std::to_string(d.value("fps",60)),"--volume",d.value("muted",true)?"0":"100","--no-audio-processing","--disable-parallax","--no-fullscreen-pause","--lab-profile-file",d.at("profile_file"),"--lab-project",d.at("source")};
+    std::vector<std::string> a={d.at("renderer"),"--assets-dir",d.at("assets"),"--fps",std::to_string(d.value("fps",60)),"--volume",d.value("muted",true)?"0":"100","--no-audio-processing","--noautomute","--disable-parallax","--no-fullscreen-pause","--lab-profile-file",d.at("profile_file"),"--lab-project",d.at("source")};
     auto limit=d.value("render_limit",std::string());
     if(!limit.empty())a.insert(a.end(),{"--lab-resolution",limit});
     if(d.contains("owner"))a.insert(a.end(),{"--lab-owner",d.at("owner").dump()});

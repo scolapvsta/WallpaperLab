@@ -41,6 +41,19 @@ set_target_properties(cef PROPERTIES IMPORTED_LOCATION "${ENGINE_BUILD}/output/l
 add_library(lab-catalog OBJECT src/catalog.cpp)
 target_include_directories(lab-catalog PRIVATE src vendor/engine/src/External/json/include)
 add_executable(wallpaper-lab "${TRANSLATIONS_HEADER}" src/app.cpp src/workshop.cpp src/i18n.cpp src/displays.cpp $<TARGET_OBJECTS:lab-catalog> src/preferences.cpp src/shortcuts.cpp src/popup.cpp src/engine_entry.cpp src/login_config.cpp src/login_canvas.cpp src/login_auth.cpp src/login_runtime.cpp src/selector.c src/gif.c)
+pkg_check_modules(WAYLAND_CLIENT REQUIRED IMPORTED_TARGET wayland-client)
+pkg_get_variable(WAYLAND_PROTOCOLS wayland-protocols pkgdatadir)
+find_program(LAB_SCANNER wayland-scanner REQUIRED)
+set(VIEWPORTER_XML "${WAYLAND_PROTOCOLS}/stable/viewporter/viewporter.xml")
+add_custom_command(OUTPUT viewporter.h viewporter.c
+    COMMAND "${LAB_SCANNER}" client-header "${VIEWPORTER_XML}" viewporter.h
+    COMMAND "${LAB_SCANNER}" private-code "${VIEWPORTER_XML}" viewporter.c
+    DEPENDS "${VIEWPORTER_XML}" VERBATIM)
+target_sources(wallpaper-lab PRIVATE src/session_frame.cpp viewporter.h viewporter.c
+    "${ENGINE_BUILD}/wayland/wlr-layer-shell-unstable-v1-protocol.c"
+    "${ENGINE_BUILD}/wayland/xdg-shell-protocol.c")
+target_include_directories(wallpaper-lab PRIVATE "${CMAKE_CURRENT_BINARY_DIR}" "${ENGINE_BUILD}/wayland")
+target_link_libraries(wallpaper-lab PRIVATE PkgConfig::WAYLAND_CLIENT)
 target_compile_definitions(wallpaper-lab PRIVATE WALLPAPER_LAB_SOURCE_ASSETS="assets" _GNU_SOURCE WALLPAPER_LAB_VERSION="${WALLPAPER_LAB_VERSION}")
 target_include_directories(wallpaper-lab PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated" src vendor/engine/src vendor/engine/src/External/kissfft vendor/engine/src/External/json/include ${CEF_ROOT} ${SDL2_INCLUDE_DIRS} "${CMAKE_CURRENT_SOURCE_DIR}/local/sysroot/usr/include")
 # Chromium's close() interposer uses RTLD_NEXT. Keep CEF before libc in the

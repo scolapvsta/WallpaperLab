@@ -53,10 +53,29 @@ class LoginDeployment(unittest.TestCase):
                 with self.assertRaises(ValueError):d.restore(Path(updated['backup']))
                 self.assertTrue((base/'installed.json').exists());pam.write_bytes(applied);d.restore(Path(updated['backup']));self.assertEqual(config.read_text(),'old config');self.assertEqual(os.readlink(alias),'/usr/lib/systemd/system/sddm.service');self.assertFalse((base/'installed.json').exists());self.assertEqual(pam.read_bytes(),original_pam)
     def test_compositor_geometry(self):
-        bundle=self.root/'bundle';bundle.mkdir();(bundle/'login.json').write_text(json.dumps({'monitors':[{'name':'DP-1','width':2560,'height':1440,'x':1920,'y':0,'scale':1,'transform':0}]}))
-        text=s.compositor_config(bundle,'/usr/bin/example');self.assertIn('2560x1440',text);self.assertIn('1920x0',text);self.assertIn('enforce_permissions=true',text);self.assertIn('"screencopy", "deny"',text)
+        bundle=self.root/'bundle';bundle.mkdir();(bundle/'login.json').write_text(json.dumps({'monitors':[{'name':'DP-1','width':2560,'height':1440,'refreshRate':144.00301,'x':1920,'y':0,'scale':1,'transform':0}]}))
+        text=s.compositor_config(bundle,'/usr/bin/example');self.assertIn('2560x1440@144.003',text);self.assertIn('xwayland={enabled=false}',text);self.assertIn('hyprland.start',text);self.assertIn('1920x0',text);self.assertIn('enforce_permissions=true',text);self.assertIn('"screencopy", "deny"',text)
         (bundle/'login.json').write_text(json.dumps({'monitors':[{'name':'DP-1','width':-1,'height':1,'x':0,'y':0}]}))
         with self.assertRaises(ValueError):s.compositor_config(bundle,'example')
+    def test_greeter_isolation(self):
+        drm=self.root/'drm';devices=self.root/'devices'
+        devices.mkdir();(devices/'card1').touch()
+        (drm/'card0').mkdir(parents=True);(drm/'card1/device').mkdir(parents=True)
+        (drm/'card1/device/driver').symlink_to(self.root/'i915')
+        panel=drm/'card1-eDP-1/status';panel.parent.mkdir();panel.write_text('connected')
+        monitor=drm/'card0-DP-1/status';monitor.parent.mkdir();monitor.write_text('disconnected')
+        self.assertEqual(s.panel_device(drm,devices),str(devices/'card1'))
+        monitor.write_text('connected')
+        self.assertIsNone(s.panel_device(drm,devices))
+        panel.write_text('disconnected')
+        self.assertIsNone(s.panel_device(drm,devices))
+        with patch.dict(os.environ,{'WAYLAND_DISPLAY':'other','GREETD_SOCK':'test'},clear=True),patch.object(s,'panel_device',return_value='/dev/dri/card1'):
+            env=s.greeter_environment(self.root,self.root)
+            self.assertEqual(env['HYPRLAND_NO_SD_TARGET'],'1')
+            self.assertEqual(env['XDG_SESSION_TYPE'],'wayland')
+            self.assertNotIn('WAYLAND_DISPLAY',env)
+            self.assertEqual(env['GREETD_SOCK'],'test')
+            self.assertNotIn('AQ_DRM_DEVICES',os.environ)
     def test_pid_guard(self):
         child=subprocess.Popen(['/usr/bin/sleep','20'])
         try:

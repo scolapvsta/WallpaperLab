@@ -1,9 +1,22 @@
 # Native login screen (experimental)
 
-Beta 0.28.0-beta.1 includes the native editor previously labeled 2.0–2.5.1, which replaced the SDDM preview experiment. Wallpaper Lab supplies
+Beta 0.28.1-beta.1 includes the native editor previously labeled 2.0–2.5.1, which replaced the SDDM preview experiment. Wallpaper Lab supplies
 its own editor, native wallpaper rendering, widgets and login controls. greetd
 provides PAM authentication and session startup; Hyprland provides the dedicated
 pre-login Wayland compositor. The normal desktop launcher is not required at boot.
+
+Hyprland launches the greeter from its own startup event. This private session
+skips XWayland and Hyprland's normal systemd desktop targets. The greeter can
+run without a desktop playback detector. A muted login uses dummy SDL audio.
+New publications request the saved refresh rate alongside each display mode.
+On supported hybrid laptops with only the internal eDP panel connected, the
+greeter selects the panel GPU unless a DRM device list was supplied. Connect
+external displays before boot for automatic multi-GPU selection.
+
+After authentication, the private compositor releases the seat and greetd starts
+the selected user session. User services such as Caelestia can start with that
+session. Display ownership changes may still produce a short blank interval.
+Apply the login draft again to update a previously published greeter.
 
 ## Editor and preview
 

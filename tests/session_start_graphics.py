@@ -57,7 +57,11 @@ try:
         units = [u for u in generated.glob('*.service') if '--session-start' in u.read_text()]
         assert len(units)==1 and str(launcher) in units[0].read_text()
         print('XDG autostart service generated')
-    run('--session-start')
+    # Systemd on plain Hyprland may only receive the two compositor sockets.
+    session_env=env.copy()
+    session_env.pop('XDG_SESSION_TYPE',None)
+    session_env.update(PULSE_SERVER='unix:'+str(root/'missing-audio'),SDL_AUDIODRIVER='dummy')
+    subprocess.run([launcher,'--session-start'],env=session_env,timeout=60,check=True)
     time.sleep(1)
     first = status()
     assert first['alive'] and first['outputs'][output]['path']==selected

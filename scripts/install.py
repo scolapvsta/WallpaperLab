@@ -92,4 +92,5 @@ if restore:
             previous.rename(runtime)
             subprocess.run([str(launcher),'--restore'],check=True)
         raise SystemExit('New runtime failed to restore the wallpaper; previous runtime restored.')
+subprocess.run([str(launcher),'--autostart','repair'],check=False,timeout=10)
 print(f'Installed: {launcher}')

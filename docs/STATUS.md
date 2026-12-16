@@ -1,8 +1,8 @@
 # Current beta status
 
-Version **0.28.0-beta.1** adds aspect-ratio filters, per-wallpaper login
-resolution limits, animated text entry, vector power controls and guided
-installation of the two optional Arch login packages.
+Version **0.28.1-beta.1** repairs wallpaper restoration on plain Hyprland,
+provides an early wallpaper frame on supported Caelestia setups and reduces
+the services required by the dedicated greeter.
 See the [verification report](../tests/RESULTS.md) for measurements and limitations.
 
 ## Version mapping and release policy
@@ -17,7 +17,8 @@ See the [verification report](../tests/RESULTS.md) for measurements and limitati
 | 0.26.0-beta.1 | Optional wallpaper-only startup, internal scaling and lightweight modes |
 | 0.26.1-beta.1 | NVIDIA PRIME offload and software fallback detection |
 | 0.27.0-beta.1 | Display-sized scene targets, covered desktop pause and lower FPS options |
-| **0.28.0-beta.1** | Login resolution, input, system controls and dependency setup |
+| 0.28.0-beta.1 | Login resolution, input, system controls and dependency setup |
+| **0.28.1-beta.1** | Hyprland startup, early wallpaper and greeter handoff |
 
 The executable, build manifest, installer, full source archive and release tag
 use the same complete version. Subsequent releases use `0.x.y-beta.N` and GitHub's

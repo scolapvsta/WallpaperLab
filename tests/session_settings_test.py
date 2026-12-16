@@ -41,12 +41,15 @@ echo '[{"name":"TEST","width":1600,"height":900,"focused":true}]'
         return json.loads(run('--autostart', action))['enabled']
 
     entry = config / 'autostart/wallpaper-lab.desktop'
+    hook = config / 'systemd/user/hyprland-session.target.d/50-wallpaper-lab.conf'
+    assert not toggle('repair') and not hook.exists()
     assert not toggle('status')
     run('--session-start')
     run('--autostart', 'on', ok=False)
     assert not entry.exists()
     launcher.symlink_to(app)
     assert toggle('on') and toggle('status')
+    assert r'Wants=app-wallpaper\x2dlab@autostart.service' in hook.read_text()
     original = entry.read_bytes()
     assert f'Exec="{launcher}" --session-start\n' in original.decode()
     assert toggle('on') and entry.read_bytes() == original
@@ -54,11 +57,20 @@ echo '[{"name":"TEST","width":1600,"height":900,"focused":true}]'
         subprocess.run(['desktop-file-validate', entry], check=True, env=env)
     run('--session-start')  # Empty profile must not open a window or start a renderer.
     assert not (root / 'state/wallpaper-lab/running.json').exists()
-    assert not toggle('off') and not entry.exists()
+    assert not toggle('off') and not entry.exists() and not hook.exists()
     assert not toggle('off')
     backups = list((root / 'state/wallpaper-lab/backups').rglob(entry.name))
     assert len(backups) == 1 and backups[0].read_bytes() == original
+    entry.write_bytes(original)
+    assert toggle('repair') and hook.exists() and entry.read_bytes()==original
+    managed=hook.read_bytes()
+    hook.write_text('custom')
+    run('--autostart','off',ok=False)
+    assert hook.read_text()=='custom' and entry.read_bytes()==original
+    hook.write_bytes(managed)
+    assert not toggle('off')
     entry.write_text('user-managed')
+    assert not toggle('repair') and not hook.exists()
     for action in ['on', 'off']:
         run('--autostart', action, ok=False)
         assert entry.read_text() == 'user-managed'
