@@ -21,8 +21,10 @@ env['LD_LIBRARY_PATH'] = f'{app.parent}:{app.parent}/lib'
 colors = [(230, 40, 35), (45, 205, 50), (41, 52, 220), (235, 200, 30)]
 
 
-def check(kind, percent):
-    fixture = root / f'{kind}-{percent}'
+def check(kind, percent, limit=None):
+    fixture = root / f'{kind}-{percent}-{limit or "native"}'
+    # A 4:3 limit on a 16:9 source must retain its aspect ratio.
+    w, h = (640,360) if limit else (960,540)
     fixture.mkdir(exist_ok=True)
     target = fixture / ('index.html' if kind == 'web' else 'test.mp4')
     (fixture/'project.json').write_text(json.dumps(dict(type=kind, file=target.name, title='Resolution fixture')))
@@ -31,7 +33,7 @@ def check(kind, percent):
         tiles = ''.join(f'<div style="background:rgb{c}"></div>' for c in colors)
         target.write_text('<style>body{display:none;margin:0;height:100vh;'
                           'grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr}'
-                          f'@media(width:{960*percent//100}px) and (height:{540*percent//100}px)'
+                          f'@media(width:{w*percent//100}px) and (height:{h*percent//100}px)'
                           '{body{display:grid}}</style>' + tiles)
     else:
         frame = Image.new('RGB',(960,540))
@@ -47,6 +49,8 @@ def check(kind, percent):
     cmd = [app,'--render','--assets-dir',fixture,'--fps','30','--volume','0','--no-fullscreen-pause',
            '--no-audio-processing','--window','0x0x960x540','--scaling','stretch','--lab-hidden',
            '--lab-feed-dir',feed,'--lab-project',fixture]
+    if limit:
+        cmd.extend(['--lab-resolution',limit])
     if percent != 100:
         cmd.extend(['--lab-scale',str(percent),'--lab-lightweight','--disable-particles',
                     '--disable-parallax','--disable-mouse'])
@@ -74,7 +78,7 @@ def check(kind, percent):
                 frame = Image.frombytes('RGB',(w,h),raw[20:])
                 last = [frame.getpixel((x,y)) for y in (54,486) for x in (96,864)]
                 if all(max(abs(a-b) for a,b in zip(actual,rgb)) < 20 for actual,rgb in zip(last,colors)):
-                    print(kind,percent,'full-size output, four corners passed',flush=True)
+                    print(kind,percent,limit,'full-size output, four corners passed',flush=True)
                     break
             else:
                 raise AssertionError((fixture,last))
@@ -89,3 +93,5 @@ def check(kind, percent):
 for kind in ['video','web']:
     for scale in [100,75,50]:
         check(kind,scale)
+    check(kind,100,'640x480')
+    check(kind,75,'640x480')

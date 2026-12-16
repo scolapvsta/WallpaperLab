@@ -1,4 +1,5 @@
 #include "WallpaperEngine/Render/Helpers/VisibleFullscreen.h"
+#include "WallpaperEngine/Render/Helpers/RenderQuality.h"
 #include <iostream>
 #include <stdexcept>
 using nlohmann::json;
@@ -29,5 +30,29 @@ int main(){
  check(!visibleFullscreen(monitors,clients,{"DP-1"},any));
  clients[0]["hidden"]=false;clients[0]["mapped"]=false;
  check(!visibleFullscreen(monitors,clients,{"DP-1"},any));
+ using WallpaperEngine::Render::Helpers::coveredDesktop;
+ using WallpaperEngine::Render::Quality::sceneScale;
+ check(sceneScale(7680,2160,1920,1080)==0.25);
+ check(sceneScale(5120,1440,1920,1080)==0.375);
+ check(sceneScale(1280,720,1920,1080)==1);
+ check(sceneScale(1920,1080,0,0)==1);
+ auto screens=json::parse(R"([{"id":0,"name":"A","activeWorkspace":{"name":"1"},"specialWorkspace":{"name":""},"width":2000,"height":1200,"scale":2,"x":-1000,"y":0},{"id":1,"name":"B","width":600,"height":1000,"transform":1,"scale":1,"x":0,"y":0,"activeWorkspace":{"name":"2"},"specialWorkspace":{"name":"special:test"}}])");
+ auto windows=json::parse(R"([{"monitor":0,"workspace":{"name":"1"},"mapped":true,"at":[-1020,0],"size":[450,600],"focusHistoryID":0},{"monitor":0,"workspace":{"name":"1"},"mapped":true,"at":[-570,0],"size":[420,600]}])");
+ check(coveredDesktop(screens,windows,{"A"},any));
+ check(!coveredDesktop(screens,windows,{"A"},active));
+ check(!coveredDesktop(screens,windows,{"A","B"},any));
+ windows[1]["at"]={-600,0};
+ check(!coveredDesktop(screens,windows,{"A"},any)); // 82% after overlap
+ windows[1]["at"]={-570,0};windows[1]["hidden"]=true;
+ check(!coveredDesktop(screens,windows,{"A"},any));
+ windows[1]["hidden"]=false;windows[1]["workspace"]["name"]="3";
+ check(!coveredDesktop(screens,windows,{"A"},any));
+ windows[1]["pinned"]=true;
+ windows.push_back(json::parse(R"({"monitor":1,"workspace":{"name":"special:test"},"mapped":true,"at":[0,0],"size":[900,600]})"));
+ check(coveredDesktop(screens,windows,{"A","B"},any));
+ check(!coveredDesktop(screens,windows,{"A","B","C"},any));
+ check(!coveredDesktop(screens,windows,{},any));
+ screens[1]["specialWorkspace"]["name"]="";
+ check(!coveredDesktop(screens,windows,{"A","B"},any));
  std::cout<<"Visible/hidden workspaces, output coverage, focus and exclusions passed\n";
 }

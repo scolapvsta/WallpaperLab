@@ -8,9 +8,47 @@ outside Git under `local/` or isolated XDG directories.
 
 ## Current beta baseline
 
-The current version is **0.26.1-beta.1**. Earlier 1.x–2.x labels below identify
+The current version is **0.27.0-beta.1**. Earlier 1.x–2.x labels below identify
 historical development snapshots, not stable support guarantees. Current scope,
 known issues and release criteria are tracked in [beta status](../docs/STATUS.md).
+
+## Resolution limits and covered desktops — 2026-12-16 (0.27.0-beta.1)
+
+- Passed 25/25 CTest cases. Coverage includes connector and wallpaper
+  overrides, preset order for 4:3, 16:9, portrait and ultrawide monitors,
+  malformed limits, rotated/scaled displays, overlapping and tiled windows,
+  hidden workspaces, pinned clients, focus filtering and multi-output rules.
+- Passed 10 native video and web output checks. A 640×480 limit on a 960×540
+  fixture kept the 16:9 proportions. Browser CSS queries verified 640×360
+  and 480×270 with 100% and 75% scale. All four reference colors remained
+  visible on the 960×540 output. Video checks cover the presented image,
+  not the decoder's buffer dimensions.
+- Catalog, native scene/video preview, foreign process preservation, isolated
+  session restore and forced software fallback checks passed. The hidden UI
+  smoke run included the inspector and Italian playback settings. Reviewed
+  the automatic resolution label, scale, FPS and pause hint.
+- The Hyprland desktop renderer paused under real window coverage, resumed
+  for on-demand captures and paused again. With controlled window geometry
+  supplied to the same native renderer, two resume checks took 76 and 327 ms.
+  This was a single physical display. Window geometry cannot establish opacity.
+
+Compared an animated 5120×1440 scene on a 1920×1080 display using NVIDIA PRIME,
+GPU power saving, 15 FPS and muted sound. Each running test disabled pausing
+to isolate the resolution change. The original desktop process stayed present
+behind the isolated test surface. The point samples below use the test PID's
+framebuffer memory from NVIDIA process monitoring and the board's average
+power over 13 seconds. Power includes other GPU users and varies with clocks.
+
+| Render mode | Main scene target | GPU memory | Board power |
+| --- | ---: | ---: | ---: |
+| 0.26.1, 100% | 5120×1440 | 382 MiB | 5.66 W |
+| Automatic, 100% | 1920×540 | 178 MiB | 3.75 W |
+| Automatic, 50% | 960×270 | 148 MiB | 2.80 W |
+
+In a separate covered run the board reported 0% utilization for the sample.
+Holding a frame keeps allocations resident. Neither a full VRAM release nor
+zero power draw is expected. These short measurements cannot predict savings
+for every wallpaper or GPU.
 
 ## Hybrid GPU selection — 2026-12-16 (0.26.1-beta.1)
 

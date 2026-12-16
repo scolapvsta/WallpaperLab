@@ -1,4 +1,6 @@
 #include "displays.hpp"
+#include "render_resolution.hpp"
+#include "WallpaperEngine/Render/Helpers/RenderQuality.h"
 #include "WallpaperEngine/Render/Helpers/SpanGeometry.h"
 #include <cmath>
 #include "WallpaperEngine/Render/Helpers/WallpaperPlacement.h"
@@ -26,6 +28,25 @@ int main(){try{
         {{"name","left"},{"width",1920},{"height",1080},{"x",0},{"y",0},{"physicalWidth",530},{"physicalHeight",300}}
     });
     auto data=parseDisplays(source);require(data.size()==2&&data[0].name=="left","connector ordering failed");
+    require(renderSizes({1600,1200}).front().id()=="1600x1200","4:3 preset ranking");
+    require(renderSizes({1920,1080}).front().id()=="1920x1080","16:9 preset ranking");
+    require(renderSizes({1080,1920}).front().id()=="1080x1920","portrait preset ranking");
+    require(renderSizes({3440,1440}).front().ratio()=="21:9","ultrawide preset ranking");
+    json renderPrefs={{"mode","single"},{"screen",0},{"lightweight",true}};
+    auto target=renderOutput(data,renderPrefs);
+    require(target.key=="left" && renderLimit(target,renderPrefs,{})=="1920x1080","monitor auto size");
+    renderPrefs["render_limits"]["left"]="1280x720";
+    require(renderLimit(target,renderPrefs,{})=="1280x720","screen default");
+    json profile;profile["render_limits"]["left"]="800x600";
+    require(renderLimit(target,renderPrefs,profile)=="800x600","project override");
+    renderPrefs["screen"]=1;
+    require(renderLimit(renderOutput(data,renderPrefs),renderPrefs,profile)=="2560x1440","independent second screen");
+    require(renderOutput(data,{{"mode","mirror"}}).size.id()=="2560x1440","mirror resolution");
+    require(renderOutput(data,{{"mode","span"}}).size.id()=="4480x1440","panorama resolution");
+    namespace quality=WallpaperEngine::Render::Quality;
+    require(quality::parseLimit("1600x1200").valid(),"valid size rejected");
+    for(auto invalid:{"-1x100","120x0","2x","65536x1080","1920x1080x2","foo"})
+        require(!quality::parseLimit(invalid).valid(),"invalid render resolution accepted");
     auto physical=automaticCanvas(data,"physical");
     require(physical.rects[1].x==530&&physical.rects[0].y==physical.rects[1].y,"physical top alignment or adjacency failed");
     auto payload=renderLayout(physical,data);

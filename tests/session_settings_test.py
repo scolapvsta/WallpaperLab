@@ -92,8 +92,26 @@ echo '[{"name":"TEST","width":1600,"height":900,"focused":true}]'
     run('--ui-option', 'lightweight', '0')
     assert plan() == before  # Simple UI alone must not alter rendering.
     run('--ui-option', 'lightweight', '1')
-    run('--ui-option', 'fps', '15')
-    args = plan()
-    assert args[args.index('--fps') + 1] == '15'
+    for target in [5, 10, 15]:
+        run('--ui-option', 'fps', str(target))
+        args = plan()
+        assert args[args.index('--fps') + 1] == str(target)
+    def resolution():
+        args = plan()
+        return args[args.index('--lab-resolution')+1]
+
+    assert resolution() == '1600x900'
+    run('--render-resolution', '1280x720')
+    assert resolution() == '1280x720'
+    run('--render-resolution', '1024x768', 'one')
+    assert resolution() == '1024x768'
+    run('--render-resolution', '8000x0', 'one', ok=False)
+    assert resolution() == '1024x768'
+    run('--render-resolution', 'default', 'one')
+    assert resolution() == '1280x720'
+    run('--render-resolution', 'original')
+    assert resolution() == 'original'
+    run('--render-resolution', 'auto')
+    assert resolution() == '1600x900'
     assert not (root / 'state/wallpaper-lab/running.json').exists()
     print('Opt-in session and resource settings passed')

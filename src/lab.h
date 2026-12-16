@@ -14,6 +14,8 @@ int lab_font_selected(void);
 int lab_font_revision(void);
 int lab_set_font(int i);
 /* Render GPU choice: index 0 is automatic, i>0 selects lab_gpu_name(i-1). */
+int lab_render_sizes(int item,const char** labels,int capacity,int* selected);
+int lab_set_render_size(int item,int index);
 int lab_gpu_count(void);
 const char* lab_gpu_name(int i);
 int lab_gpu_selected(void);

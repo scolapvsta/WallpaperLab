@@ -2,6 +2,7 @@
 // Wallpaper Lab embeds the engine library and reports readiness after rendering.
 #include <GL/glew.h>
 #include "render_gpu.hpp"
+#include "WallpaperEngine/Render/Helpers/RenderQuality.h"
 #include "WallpaperEngine/Application/ApplicationContext.h"
 #include "WallpaperEngine/Application/WallpaperApplication.h"
 #include "WallpaperEngine/Logging/Log.h"
@@ -32,6 +33,7 @@ int engineMain(int argc,char**argv,const std::string& ready) {
         nlohmann::json owner;std::vector<char*> engineArgs={argv[0]};std::string layout,position,profileFile,liveFile,project,feed;
         unsetenv("WALLPAPER_LAB_HIDDEN_RENDER");
         unsetenv("WALLPAPER_LAB_RENDER_SCALE");
+        unsetenv("WALLPAPER_LAB_RESOLUTION");
         unsetenv("WALLPAPER_LAB_LIGHTWEIGHT");
         std::string gpuId;
         for(int i=1;i<argc;i++){
@@ -43,6 +45,11 @@ int engineMain(int argc,char**argv,const std::string& ready) {
             }else if(std::string(argv[i])=="--lab-hidden"){setenv("WALLPAPER_LAB_HIDDEN_RENDER","1",1);
             }else if(std::string(argv[i])=="--lab-lightweight"){
                 setenv("WALLPAPER_LAB_LIGHTWEIGHT","1",1);
+            }else if(std::string(argv[i])=="--lab-resolution"){
+                if(++i>=argc || (std::string_view(argv[i])!="original" &&
+                    !WallpaperEngine::Render::Quality::parseLimit(argv[i]).valid()))
+                    throw std::runtime_error("Invalid render scale");
+                setenv("WALLPAPER_LAB_RESOLUTION",argv[i],1);
             }else if(std::string(argv[i])=="--lab-scale"){
                 if(++i>=argc || (std::string_view(argv[i])!="50" && std::string_view(argv[i])!="75"))
                     throw std::runtime_error("Invalid render scale");

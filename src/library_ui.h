@@ -266,6 +266,14 @@ static void FiltersPanel(Rectangle);
 #include "login_ui.h"
 #include "integrations_ui.h"
 #include "resolution_picker.h"
+static bool RenderResolutionChoice(int item,int x,int* y,int w){
+    const char* labels[64];int selected=0;
+    const int count=lab_render_sizes(item,labels,64,&selected);
+    if(!count)return false;
+    int next=Choice(item<0?124:125,x,y,w,lab_tr("Risoluzione interna"),labels,count,selected);
+    return next!=selected && lab_set_render_size(item,next);
+}
+
 #include "display_editor.h"
 #include "transition_ui.h"
 static Rectangle generalFontCheck;
@@ -298,9 +306,17 @@ static void SettingsBody(Rectangle area){
         int energy=BoolChoice(120,x,&y,w,lab_tr("Risparmio GPU"),light);
         if(energy!=light && lab_set_option("lightweight",energy))light=energy;
         y+=TextLines(lab_tr("Fino a 30 FPS, senza particelle, transizioni o effetti reattivi."),x,y,w,13,3,muted)+10;
+        if(light)y+=TextLines(TextFormat(lab_tr("Su Hyprland, se la pausa è attiva, lo sfondo si ferma quando le finestre coprono almeno l’%s dello schermo."),"85%"),x,y,w,13,4,muted)+10;
+        if(lab_mode()==2 && lab_monitor_count()>1){
+            const char* outputs[32];int count=lab_monitor_count()<32?lab_monitor_count():32;
+            for(int n=0;n<count;n++)outputs[n]=lab_monitor(n);
+            int screen=lab_screen(),dest=Choice(126,x,&y,w,lab_tr("Display di destinazione"),outputs,count,screen);
+            if(dest!=screen)lab_set_screen(dest);
+        }
+        RenderResolutionChoice(-1,x,&y,w);
         const char* scales[]={"100%","75%","50%"};
         int scale=lab_option("render_scale"),index=scale==50?2:scale==75?1:0;
-        int target=Choice(121,x,&y,w,lab_tr("Risoluzione interna"),scales,3,index);
+        int target=Choice(121,x,&y,w,lab_tr("Scala"),scales,3,index);
         if(index!=target)lab_set_option("render_scale",target==2?50:target==1?75:100);
         const char* backends[]={lab_tr("Motore integrato"),"awww"};int backend=lab_option("wallpaper_backend"),chosen=Choice(82,x,&y,w,lab_tr("Motore per immagini locali"),backends,2,backend);if(chosen!=backend)lab_set_option("wallpaper_backend",chosen);
         if(Button((Rectangle){x,y,w,34},lab_tr("Importa da Caelestia CLI"),false,!applying)){if(!lab_import_awww())snprintf(notice,sizeof(notice),"%s",lab_error());}y+=43;
@@ -308,8 +324,8 @@ static void SettingsBody(Rectangle area){
             y+=TextLines(lab_tr("awww gestisce immagini e GIF locali; video e scene usano il motore integrato."),x,y,w,13,4,muted)+12;
             if(*lab_wallpaper_post_hook()){int enabled=lab_option("wallpaper_post_hook_enabled"),value=BoolChoice(85,x,&y,w,lab_tr("Post-hook importato"),enabled);if(value!=enabled)lab_set_option("wallpaper_post_hook_enabled",value);y+=TextLines(lab_wallpaper_post_hook(),x,y,w,12,6,muted)+12;if(enabled&&!lab_wallpaper_post_hook_ok()){y+=TextLines(lab_tr("Operazione non riuscita. Dettagli nel registro."),x,y,w,12,3,muted)+4;y+=TextLines("post-hook.log",x,y,w,12,1,muted)+12;}}
         }
-        const char* names[]={"15 FPS","30 FPS","60 FPS","90 FPS","120 FPS"};int values[]={15,30,60,90,120},at=2;for(int i=0;i<5;i++)if(lab_option("fps")==values[i])at=i;
-        int next=Choice(10,x,&y,w,lab_tr("Fotogrammi al secondo"),names,5,at);if(next!=at)lab_set_option("fps",values[next]);
+        const char* names[]={"5 FPS","10 FPS","15 FPS","30 FPS","60 FPS","90 FPS","120 FPS"};int values[]={5,10,15,30,60,90,120},at=4;for(int i=0;i<7;i++)if(lab_option("fps")==values[i])at=i;
+        int next=Choice(10,x,&y,w,lab_tr("Fotogrammi al secondo"),names,7,at);if(next!=at)lab_set_option("fps",values[next]);
         const char* pauseNames[]={lab_tr("Continua a riprodurre"),lab_tr("Pausa a schermo intero"),lab_tr("Pausa solo se attivo")};int pause=lab_option("fullscreen_policy");next=Choice(16,x,&y,w,lab_tr("App a schermo intero"),pauseNames,3,pause);if(next!=pause)lab_set_option("fullscreen_policy",next);
         if(lab_gpu_count()>1){const char* gpus[9]={lab_tr("Automatica")};int count=1;for(int i=0;i<lab_gpu_count()&&count<9;i++)gpus[count++]=lab_gpu_name(i);int gpu=lab_gpu_selected();next=Choice(17,x,&y,w,lab_tr("GPU di rendering"),gpus,count,gpu);if(next!=gpu)lab_set_gpu(next);}
         const char* keys[]={"muted","disable_audio_processing","disable_mouse","disable_parallax","disable_particles"};
@@ -597,7 +613,10 @@ static void Inspector(Rectangle area){
         if(lab_mode()==2&&lab_monitor_count())TextLines(lab_monitor(lab_screen()),x,y,w,13,2,muted);else TextLines(lab_mode()==0?lab_tr("Tutti i display · Panoramico"):lab_tr("Tutti i display · Duplicato"),x,y,w,12,2,muted);y+=28;
         int next;
         if(lab_mode()==2&&lab_monitor_count()){const char* outputs[32];int count=lab_monitor_count()<32?lab_monitor_count():32;for(int n=0;n<count;n++)outputs[n]=lab_monitor(n);int screen=lab_screen();next=Choice(81,x,&y,w,lab_tr("Display di destinazione"),outputs,count,screen);if(next!=screen)lab_set_screen(next);}
-        int variant=lab_variant_selected(i),variants=fminf(94,lab_variant_count(i));const char* options[96];options[0]=lab_tr("Originale / automatica");for(int v=0;v<variants;v++)options[v+1]=lab_variant_label(i,v);choiceEnabled=variants>0;next=Choice(70,x,&y,w,lab_tr("Risoluzione dello sfondo"),options,variants+1,variant+1);choiceEnabled=true;if(next!=variant+1&&lab_variant_set(i,next-1)&&!uiSmoke)applying=lab_start(i,0);y+=10;
+        if(!lab_uses_awww(i) && RenderResolutionChoice(i,x,&y,w) && !uiSmoke)applying=lab_start(i,0);
+        if(lab_variant_count(i)>0){
+            int variant=lab_variant_selected(i),variants=fminf(94,lab_variant_count(i));const char* options[96];options[0]=lab_tr("Originale / automatica");for(int v=0;v<variants;v++)options[v+1]=lab_variant_label(i,v);choiceEnabled=variants>0;next=Choice(70,x,&y,w,lab_tr("Risoluzione dello sfondo"),options,variants+1,variant+1);choiceEnabled=true;if(next!=variant+1&&lab_variant_set(i,next-1)&&!uiSmoke)applying=lab_start(i,0);y+=10;
+        }
     }
     if(lab_uses_awww(i)){UiText("awww",x,y,14,AppTheme.text);y+=24;y+=TextLines(lab_tr("Configura la transizione awww nella sezione Carousel."),x,y,w,13,3,muted)+16;}
     else{

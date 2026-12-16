@@ -22,6 +22,7 @@
 #include "theme_catalog.h"
 #include "theme_fonts.hpp"
 #include "render_gpu.hpp"
+#include "render_resolution.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -203,8 +204,10 @@ std::vector<std::string> renderArgs(const Item& item,const json& prefs,bool prev
         if(light && std::string_view(local)!="audio")return false;
         return !prefs.value(global,false)&&profile.value(local,true);
     };
-    std::vector<std::string> args={executable(),"--render","--assets-dir",assets,"--fps",std::to_string(std::clamp(prefs.value("fps",60),15,light?30:120)),"--volume",enabled("audio","muted")?"100":"0"};
+    std::vector<std::string> args={executable(),"--render","--assets-dir",assets,"--fps",std::to_string(std::clamp(prefs.value("fps",60),5,light?30:120)),"--volume",enabled("audio","muted")?"100":"0"};
     if(light)args.push_back("--lab-lightweight");
+    const auto limit=renderLimit(renderOutput(displayData,prefs),prefs,profilesForRender.value(item.path,json::object()));
+    if(!limit.empty())args.insert(args.end(),{"--lab-resolution",limit});
     const int scale=prefs.value("render_scale",100);
     if(scale!=100)args.insert(args.end(),{"--lab-scale",std::to_string(scale)});
     if(auto gpu=lab::selectedGpu(prefs.value("render_gpu",std::string()),renderGpuList))args.insert(args.end(),{"--lab-gpu",gpu->id});
@@ -441,6 +444,27 @@ template<class F> int guarded(F operation) {
 int savePreference(const std::string& key,const json& value) {
     return guarded([&]{ControllerLock lock;auto latest=loadSettings();latest[key]=value;writeJson(configDir()/"settings.json",latest);settings=latest;});
 }
+// Cache the menu until the destination or UI language changes.
+struct SizeMenu {
+    RenderOutput output;
+    int language=-1;
+    std::vector<std::string> ids,labels;
+};
+const SizeMenu& sizeMenu(bool local) {
+    static SizeMenu cache[2];
+    auto& menu=cache[local];
+    auto output=renderOutput(displayData,settings);
+    if(menu.language==currentLanguage() && menu.output==output)return menu;
+    menu={output,currentLanguage(),{},{}};
+    auto add=[&](std::string value,std::string label){
+        menu.ids.push_back(std::move(value));menu.labels.push_back(std::move(label));
+    };
+    if(local)add("",lab_tr("Predefinito"));
+    add("auto",std::string(lab_tr("Automatica"))+" · "+output.size.label());
+    add("original",lab_tr("Originale"));
+    for(auto size:renderSizes(output.size))add(size.id(),size.label());
+    return menu;
+}
 int find(const std::string& id) {for(size_t i=0;i<items.size();++i)if(items[i].id==id || items[i].path==id)return i;throw std::runtime_error("Wallpaper non trovato: "+id);}
 }
 extern "C" {
@@ -455,6 +479,41 @@ const char* lab_font_name(int i){return fontFamilies.at(i).c_str();}
 int lab_font_selected(){auto it=std::find(fontFamilies.begin(),fontFamilies.end(),settings.value("font_family",std::string("Default")));return it==fontFamilies.end()?0:it-fontFamilies.begin();}
 int lab_font_revision(){return fontRevision;}
 int lab_set_font(int i){return guarded([&]{auto family=fontFamilies.at(i);if(!savePreference("font_family",i==0?"":family))throw std::runtime_error(errorMessage);resolveFonts();});}
+int lab_render_sizes(int item,const char** labels,int capacity,int* selected){
+    const auto& menu=sizeMenu(item>=0);
+    if(menu.output.key.empty())return 0;
+    std::string choice;
+    if(item<0){
+        choice=savedLimit(settings,menu.output.key);
+        if(choice.empty())choice=settings.value("lightweight",false)?"auto":"original";
+    } else {
+        const auto& path=items.at(item).path;
+        if(placements.contains(path))choice=savedLimit(placements.at(path),menu.output.key);
+    }
+    *selected=0;
+    int count=std::min(capacity,int(menu.ids.size()));
+    for(int i=0;i<count;++i){
+        labels[i]=menu.labels[i].c_str();
+        if(menu.ids[i]==choice)*selected=i;
+    }
+    return count;
+}
+int lab_set_render_size(int item,int index){
+    return guarded([&]{
+        const auto& menu=sizeMenu(item>=0);
+        const auto& value=menu.ids.at(index);
+        ControllerLock lock;
+        auto latest=item<0?loadSettings():loadPlacements();
+        auto& doc=item<0?latest:latest[items.at(item).path];
+        if(!doc.is_object())doc=json::object();
+        auto& limits=doc["render_limits"];
+        if(!limits.is_object())limits=json::object();
+        if(value.empty())limits.erase(menu.output.key);
+        else limits[menu.output.key]=value;
+        writeJson(configDir()/(item<0?"settings.json":"wallpaper_profiles.json"),latest);
+        (item<0?settings:placements)=std::move(latest);
+    });
+}
 int lab_gpu_count(){return renderGpuList.size();}
 const char* lab_gpu_name(int i){return renderGpuList.at(i).label.c_str();}
 int lab_gpu_selected(){auto choice=settings.value("render_gpu",std::string());for(size_t i=0;i<renderGpuList.size();++i)if(renderGpuList[i].id==choice)return i+1;return 0;}
@@ -768,7 +827,7 @@ int lab_set_option(const char* key,int value){
     if(k=="general_font_enabled"){int ok=savePreference(k,bool(value));if(ok)resolveFonts();return ok;}
     if(k=="font_weight"){int ok=savePreference(k,std::clamp(value,0,2));if(ok)resolveFonts();return ok;}
     if(k=="inspector_width")return savePreference(k,std::clamp(value,280,1600));
-    if(k=="fps")return savePreference(k,std::clamp(value,15,120));
+    if(k=="fps")return savePreference(k,std::clamp(value,5,120));
     if(k=="muted"||k=="disable_audio_processing"||k=="disable_mouse"||k=="disable_parallax"||k=="disable_particles")return savePreference(k,(bool)value);
     return 0;
 }
@@ -868,7 +927,7 @@ int main(int argc,char**argv) {
             auto result=workshop::snapshot();std::cout<<result.dump(2)<<'\n';workshop::shutdown();return result.value("error",std::string()).empty()?0:1;
         }
         if(argc>1&&std::string(argv[1])=="--help") {
-            std::cout<<"Wallpaper Lab - prototype\nUsage: wallpaper-lab [--list | --status | --autostart on|off|status | --login ACTION [VALUE] | --login-editor | --integrations | --restore | --stop | --caelestia-source CONNECTOR | --plan ID | --apply ID | --preview ID | --next | --previous | --carousel | --import FILE... | --library-path local|steam DIRECTORY | --favorite ID | --shortcut SUPER+Tab | --shortcut-off | --display-layout | --display-layout-save physical|pixels top|center|bottom|detected]\nLauncher: click a card to apply it and open the live inspector; drag its divider to resize it. Carousel layout is configured in its own section.\n";return 0;
+            std::cout<<"Wallpaper Lab - prototype\nUsage: wallpaper-lab [--list | --status | --autostart on|off|status | --login ACTION [VALUE] | --login-editor | --integrations | --restore | --stop | --caelestia-source CONNECTOR | --plan ID | --render-resolution SIZE [ID] | --apply ID | --preview ID | --next | --previous | --carousel | --import FILE... | --library-path local|steam DIRECTORY | --favorite ID | --shortcut SUPER+Tab | --shortcut-off | --display-layout | --display-layout-save physical|pixels top|center|bottom|detected]\nLauncher: click a card to apply it and open the live inspector; drag its divider to resize it. Carousel layout is configured in its own section.\n";return 0;
         }
         if(argc>1&&std::string(argv[1])=="--switcher-preview"){
             init(true);switcherDemo=true;demoStarted=std::chrono::steady_clock::now();carousel_popup_main();return 0;
@@ -956,6 +1015,16 @@ int main(int argc,char**argv) {
                 auto it=std::find(monitors.begin(),monitors.end(),argv[2]);
                 if(it==monitors.end()||!lab_caelestia_set_screen(it-monitors.begin()))throw std::runtime_error("Invalid Caelestia source monitor");
                 if(integrationJob.valid())integrationJob.get();return 0;
+            }
+            if(cmd=="--render-resolution" && (argc==3 || argc==4)){
+                int i=argc==4?find(argv[3]):-1;
+                const auto& menu=sizeMenu(i>=0);
+                std::string choice=argv[2];
+                if(choice=="default")choice.clear();
+                auto selected=std::find(menu.ids.begin(),menu.ids.end(),choice);
+                if(menu.output.key.empty() || selected==menu.ids.end() || !lab_set_render_size(i,selected-menu.ids.begin()))
+                    throw std::runtime_error("Opzione non valida");
+                return 0;
             }
             if(cmd=="--ui-option"){
                 if(argc!=4)throw std::runtime_error("Uso: --ui-option CHIAVE VALORE");

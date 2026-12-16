@@ -1,8 +1,8 @@
 # Current beta status
 
-Version **0.26.1-beta.1** fixes NVIDIA PRIME render offload on hybrid systems
-and checks for software rendering when a GPU is explicitly selected. See the
-[verification report](../tests/RESULTS.md) for measurements and hardware coverage.
+Version **0.27.0-beta.1** adds resolution limits by monitor and wallpaper, 5 and 10 FPS
+options and freezes covered desktops in GPU power saving mode on Hyprland.
+See the [verification report](../tests/RESULTS.md) for measurements and limitations.
 
 ## Version mapping and release policy
 
@@ -14,7 +14,8 @@ and checks for software rendering when a GPU is explicitly selected. See the
 | 0.25.0-beta.1 | Consolidated beta including those development features |
 | 0.25.1-beta.1 | On-demand thumbnails, lower idle load and corrected hidden capture geometry |
 | 0.26.0-beta.1 | Optional wallpaper-only startup, internal scaling and lightweight modes |
-| **0.26.1-beta.1** | NVIDIA PRIME offload and software fallback detection |
+| 0.26.1-beta.1 | NVIDIA PRIME offload and software fallback detection |
+| **0.27.0-beta.1** | Display-sized scene targets, covered desktop pause and lower FPS options |
 
 The executable, build manifest, installer, full source archive and release tag
 use the same complete version. Subsequent releases use `0.x.y-beta.N` and GitHub's

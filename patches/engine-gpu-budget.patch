@@ -1,0 +1,314 @@
+diff --git a/src/WallpaperEngine/Application/WallpaperApplication.cpp b/src/WallpaperEngine/Application/WallpaperApplication.cpp
+index 451ebc3..cafd470 100644
+--- a/src/WallpaperEngine/Application/WallpaperApplication.cpp
++++ b/src/WallpaperEngine/Application/WallpaperApplication.cpp
+@@ -35,7 +35,7 @@
+ #include <thread>
+ #include "include/cef_app.h"
+ 
+-#define FULLSCREEN_CHECK_WAIT_TIME 250
++#define FULLSCREEN_CHECK_WAIT_TIME 80000 // microseconds, also bounds paused event-loop wakeups
+ 
+ float g_Time;
+ float g_TimeLast;
+@@ -894,6 +894,7 @@ void WallpaperApplication::render () {
+ 	}
+ 
+ 	this->m_isPaused = false;
++        sLog.out ("Wallpaper resumed");
+     } else {
+ 	// update g_Daytime
+ 	time (&seconds);
+@@ -947,7 +948,9 @@ void WallpaperApplication::render () {
+ 	}
+ #endif /* DEMOMODE */
+ 	// check for fullscreen windows and wait until there's none fullscreen
+-	if (this->m_fullScreenDetector->anythingFullscreen () && !WallpaperEngine::Render::Helpers::liveFeedRequested () && this->m_context.state.general.keepRunning) {
++	if (m_videoDriver->getFrameCounter () >= 3 && isReady () && this->m_fullScreenDetector->anythingFullscreen ()
++            && !WallpaperEngine::Render::Helpers::liveFeedRequested () && this->m_context.state.general.keepRunning) {
++            sLog.out ("Wallpaper paused for window coverage");
+ 	    this->m_isPaused = true;
+ 	    this->m_pauseStart = std::chrono::steady_clock::now ();
+ 
+diff --git a/src/WallpaperEngine/Render/Drivers/Detectors/WaylandFullScreenDetector.cpp b/src/WallpaperEngine/Render/Drivers/Detectors/WaylandFullScreenDetector.cpp
+index 1c57bad..e1b89bf 100644
+--- a/src/WallpaperEngine/Render/Drivers/Detectors/WaylandFullScreenDetector.cpp
++++ b/src/WallpaperEngine/Render/Drivers/Detectors/WaylandFullScreenDetector.cpp
+@@ -1,4 +1,5 @@
+ #include "WaylandFullScreenDetector.h"
++#include "WallpaperEngine/Render/Helpers/RenderQuality.h"
+ 
+ #include "WallpaperEngine/Logging/Log.h"
+ #include "WallpaperEngine/Render/Drivers/VideoFactories.h"
+@@ -74,10 +75,11 @@ namespace {
+         if (!monitors || !clients || !monitors->is_array () || !clients->is_array ())
+             return std::nullopt;
+         try {
+-            return Helpers::visibleFullscreen (*monitors, *clients, outputs,
+-                [&ctx] (bool active, const std::string& appId) {
+-                    return isRelevant (ctx, true, active, appId);
+-                });
++            const auto relevant = [&ctx] (bool active, const std::string& appId) {
++                return isRelevant (ctx, true, active, appId);
++            };
++            return Helpers::visibleFullscreen (*monitors, *clients, outputs, relevant)
++                || (Quality::lightweight () && Helpers::coveredDesktop (*monitors, *clients, outputs, relevant));
+         } catch (const nlohmann::json::exception&) {
+             return std::nullopt;
+         }
+@@ -330,18 +332,19 @@ std::set<std::string> WaylandFullScreenDetector::requestedOutputs () const {
+ }
+ 
+ bool WaylandFullScreenDetector::anythingFullscreen () const {
+-    if (!m_toplevelManager) {
+-	return false;
+-    }
+-    wl_display_roundtrip (m_display);
+-    if (m_fullscreenCount == 0) {
+-	return false;
+-    }
+-
+-    // foreign-toplevel reports fullscreen state but not where it is visible; Hyprland IPC adds it
+-    if (const auto now = std::chrono::steady_clock::now (); now - m_visibleCheck >= std::chrono::milliseconds (500)) {
+-	m_visibleCheck = now;
+-	m_visibleFullscreen = hyprlandOutputsCovered (requestedOutputs (), getApplicationContext ()).value_or (true);
++    const bool adaptive = Quality::lightweight ()
++        && getApplicationContext ().settings.render.mode == ApplicationContext::DESKTOP_BACKGROUND
++        && std::getenv ("HYPRLAND_INSTANCE_SIGNATURE");
++    const auto now = std::chrono::steady_clock::now ();
++    if (adaptive && now - m_visibleCheck < std::chrono::milliseconds (250)) return m_visibleFullscreen;
++    if (m_toplevelManager) wl_display_roundtrip (m_display);
++    if (!adaptive && m_fullscreenCount == 0) return false;
++
++    // Share a single pair of IPC queries between the fullscreen and coverage rules.
++    if (adaptive || now - m_visibleCheck >= std::chrono::milliseconds (500)) {
++        m_visibleCheck = now;
++        m_visibleFullscreen = hyprlandOutputsCovered (requestedOutputs (), getApplicationContext ())
++            .value_or (m_fullscreenCount != 0);
+     }
+     return m_visibleFullscreen;
+ }
+diff --git a/src/WallpaperEngine/Render/FBOProvider.cpp b/src/WallpaperEngine/Render/FBOProvider.cpp
+index be5b95b..d4e32c3 100644
+--- a/src/WallpaperEngine/Render/FBOProvider.cpp
++++ b/src/WallpaperEngine/Render/FBOProvider.cpp
+@@ -25,8 +25,11 @@ std::shared_ptr<CFBO> FBOProvider::create (
+     if (name == "_rt_FullFrameBuffer" || name == "_rt_shadowAtlas" ||
+         name.starts_with ("_rt_imageLayerComposite_") || name == "_rt_Bloom" ||
+         name == "_rt_4FrameBuffer" || name == "_rt_8FrameBuffer") {
+-        realSize = { Quality::dimension (realSize.x), Quality::dimension (realSize.y) };
+-        textureSize = { Quality::dimension (textureSize.x), Quality::dimension (textureSize.y) };
++        const auto pixels = [this] (float size) {
++            return Quality::dimension (size, m_sceneScale);
++        };
++        realSize = { pixels (realSize.x), pixels (realSize.y) };
++        textureSize = { pixels (textureSize.x), pixels (textureSize.y) };
+     }
+     return this->m_fbos[name] = std::make_shared<CFBO> (
+ 	       name, TextureFormat_ARGB8888, flags, scale, realSize.x, realSize.y, textureSize.x, textureSize.y
+diff --git a/src/WallpaperEngine/Render/FBOProvider.h b/src/WallpaperEngine/Render/FBOProvider.h
+index 29dd2fd..d1b890c 100644
+--- a/src/WallpaperEngine/Render/FBOProvider.h
++++ b/src/WallpaperEngine/Render/FBOProvider.h
+@@ -20,6 +20,9 @@ public:
+     std::shared_ptr<CFBO> alias (const std::string& newName, const std::string& original);
+     [[nodiscard]] std::shared_ptr<CFBO> find (const std::string& name) const;
+ 
++protected:
++    double m_sceneScale = 1.0;
++
+ private:
+     const FBOProvider* m_parent;
+     std::map<std::string, std::shared_ptr<CFBO>> m_fbos = {};
+diff --git a/src/WallpaperEngine/Render/Helpers/RenderQuality.h b/src/WallpaperEngine/Render/Helpers/RenderQuality.h
+index fb65a20..a575d0d 100644
+--- a/src/WallpaperEngine/Render/Helpers/RenderQuality.h
++++ b/src/WallpaperEngine/Render/Helpers/RenderQuality.h
+@@ -1,6 +1,8 @@
+ #pragma once
+ #include <algorithm>
+ #include <cstdlib>
++#include <charconv>
++#include <utility>
+ #include <string_view>
+ 
+ namespace WallpaperEngine::Render::Quality {
+@@ -10,12 +12,40 @@ inline bool lightweight () {
+     static const bool enabled = std::getenv ("WALLPAPER_LAB_LIGHTWEIGHT") != nullptr;
+     return enabled;
+ }
+-inline int dimension (int pixels) {
++// A single uniform factor keeps scene geometry and layer proportions intact.
++inline double sceneScale (int width, int height, int outputWidth, int outputHeight) {
++    if (width <= 0 || height <= 0 || outputWidth <= 0 || outputHeight <= 0) return 1.0;
++    return std::min ({1.0, double (outputWidth) / width, double (outputHeight) / height});
++}
++struct Limit {
++    int width = 0, height = 0;
++    bool valid () const { return width > 0 && height > 0; }
++};
++inline Limit parseLimit (std::string_view text) {
++    auto x = text.find ('x');
++    if (x == std::string_view::npos) return {};
++    Limit limit;
++    const auto* start = text.data ();
++    const auto* end = start + text.size ();
++    auto w = std::from_chars (start, start + x, limit.width);
++    auto h = std::from_chars (start + x + 1, end, limit.height);
++    if (w.ec != std::errc {} || w.ptr != start + x || h.ec != std::errc {} || h.ptr != end
++        || limit.width < 64 || limit.height < 64 || limit.width > 32768 || limit.height > 32768) return {};
++    return limit;
++}
++inline double targetScale (int width, int height, int outputWidth = 0, int outputHeight = 0) {
++    static const char* raw = std::getenv ("WALLPAPER_LAB_RESOLUTION");
++    static const auto limit = parseLimit (raw ? raw : "");
++    if (limit.valid ()) return sceneScale (width, height, limit.width, limit.height);
++    if (!raw && lightweight ()) return sceneScale (width, height, outputWidth, outputHeight);
++    return 1.0;
++}
++inline int dimension (int pixels, double factor = 1.0) {
+     static const int percent = [] {
+         const auto* raw = std::getenv ("WALLPAPER_LAB_RENDER_SCALE");
+         const std::string_view value = raw ? raw : "";
+         return value == "50" ? 50 : value == "75" ? 75 : 100;
+     } ();
+-    return std::max (1, static_cast<int> ((static_cast<long long> (pixels) * percent + 50) / 100));
++    return std::max (1, static_cast<int> ((static_cast<long long> (pixels * factor + 0.5) * percent + 50) / 100));
+ }
+ }
+diff --git a/src/WallpaperEngine/Render/Helpers/VisibleFullscreen.h b/src/WallpaperEngine/Render/Helpers/VisibleFullscreen.h
+index d73df59..b785565 100644
+--- a/src/WallpaperEngine/Render/Helpers/VisibleFullscreen.h
++++ b/src/WallpaperEngine/Render/Helpers/VisibleFullscreen.h
+@@ -1,6 +1,8 @@
+ #pragma once
+ #include <nlohmann/json.hpp>
+ #include <set>
++#include <algorithm>
++#include <vector>
+ #include <string>
+ 
+ namespace WallpaperEngine::Render::Helpers {
+@@ -32,4 +34,71 @@ bool visibleFullscreen(const nlohmann::json& monitors, const nlohmann::json& cli
+     }
+     return anyCovered;
+ }
++
++// Use the union of clipped window rectangles. Stacked or partially off-screen
++// windows must not count the same display pixels twice.
++struct WindowRect { double left, top, right, bottom; };
++
++inline bool mostlyCovered (const std::vector<WindowRect>& windows, double area) {
++    std::vector<double> edges;
++    for (const auto& r : windows) {
++        edges.push_back (r.left);
++        edges.push_back (r.right);
++    }
++    std::sort (edges.begin (), edges.end ());
++    double covered = 0;
++    std::vector<std::pair<double, double>> spans;
++    for (size_t i = 1; i < edges.size (); ++i) {
++        if (edges[i] == edges[i - 1]) continue;
++        spans.clear ();
++        for (const auto& r : windows)
++            if (r.left < edges[i] && r.right > edges[i - 1]) spans.emplace_back (r.top, r.bottom);
++        std::sort (spans.begin (), spans.end ());
++        double end = 0;
++        for (auto [top, bottom] : spans) {
++            covered += (edges[i] - edges[i - 1]) * std::max (0.0, bottom - std::max (top, end));
++            end = std::max (end, bottom);
++        }
++    }
++    return area > 0 && covered >= area * 0.85;
++}
++
++template<class Relevant>
++bool coveredDesktop (const nlohmann::json& monitors, const nlohmann::json& clients,
++                     const std::set<std::string>& outputs, Relevant relevant) {
++    if (outputs.empty ()) return false;
++    size_t matches = 0;
++    for (const auto& monitor : monitors) {
++        if (!outputs.contains (monitor.at ("name").get<std::string> ())) continue;
++        ++matches;
++        const double scale = monitor.at ("scale");
++        if (!(scale > 0)) return false;
++        double width = monitor.at ("width").get<double> () / scale;
++        double height = monitor.at ("height").get<double> () / scale;
++        if (monitor.value ("transform", 0) % 2) std::swap (width, height);
++        if (!(width > 0 && height > 0)) return false;
++        const double x = monitor.at ("x"), y = monitor.at ("y");
++        const auto active = monitor.at ("activeWorkspace").value ("name", std::string ());
++        const auto special = monitor.at ("specialWorkspace").value ("name", std::string ());
++        std::vector<WindowRect> windows;
++        for (const auto& client : clients) {
++            if (!client.value ("mapped", false) || client.value ("hidden", false)
++                || client.value ("monitor", -1) != monitor.value ("id", -2)
++                || !relevant (client.value ("focusHistoryID", -1) == 0, client.value ("class", std::string ())))
++                continue;
++            const auto workspace = client.at ("workspace").value ("name", std::string ());
++            if (!client.value ("pinned", false) && (workspace.empty () || (workspace != active && workspace != special)))
++                continue;
++            const auto& at = client.at ("at");
++            const auto& size = client.at ("size");
++            const double left = at.at (0).get<double> () - x, top = at.at (1).get<double> () - y;
++            WindowRect r {std::max (0.0, left), std::max (0.0, top),
++                          std::min (width, left + size.at (0).get<double> ()),
++                          std::min (height, top + size.at (1).get<double> ())};
++            if (r.right > r.left && r.bottom > r.top) windows.push_back (r);
++        }
++        if (!mostlyCovered (windows, width * height)) return false;
++    }
++    return matches == outputs.size ();
++}
+ }
+diff --git a/src/WallpaperEngine/Render/Wallpapers/CScene.cpp b/src/WallpaperEngine/Render/Wallpapers/CScene.cpp
+index 1ed967a..5c57030 100644
+--- a/src/WallpaperEngine/Render/Wallpapers/CScene.cpp
++++ b/src/WallpaperEngine/Render/Wallpapers/CScene.cpp
+@@ -77,8 +77,16 @@ CScene::CScene (
+     // TODO: CONVERSION
+     this->m_camera->setOrthogonalProjection (width, height);
+ 
++    // Bound the entire chain of scene and layer targets before applying the
++    // requested quality percentage. Keep source textures and camera units intact.
++    {
++        const auto& output = context.getOutput ();
++        m_sceneScale = Quality::targetScale (width, height, output.getFullWidth (), output.getFullHeight ());
++    }
+     // setup framebuffers here as they're required for the scene setup
+     this->setupFramebuffers ();
++    if (Quality::lightweight () || m_sceneScale < 1.0)
++        sLog.out ("Scene target: ", m_sceneFBO->getRealWidth (), "x", m_sceneFBO->getRealHeight ());
+ 
+     const uint32_t sceneWidth = this->m_camera->getWidth ();
+     const uint32_t sceneHeight = this->m_camera->getHeight ();
+diff --git a/src/WallpaperEngine/Render/Wallpapers/CWeb.cpp b/src/WallpaperEngine/Render/Wallpapers/CWeb.cpp
+index bebefcf..13813c7 100644
+--- a/src/WallpaperEngine/Render/Wallpapers/CWeb.cpp
++++ b/src/WallpaperEngine/Render/Wallpapers/CWeb.cpp
+@@ -112,7 +112,8 @@ void CWeb::syncAudio () {
+ 
+ void CWeb::renderFrame (const glm::ivec4& viewport) {
+     // ensure the viewport matches the window size, and resize if needed
+-    const int width = Quality::dimension (viewport.z), height = Quality::dimension (viewport.w);
++    const double factor = Quality::targetScale (viewport.z, viewport.w);
++    const int width = Quality::dimension (viewport.z, factor), height = Quality::dimension (viewport.w, factor);
+     if (width != this->getWidth () || height != this->getHeight ()) {
+ 	this->setSize (width, height);
+     }
+diff --git a/src/WallpaperEngine/VideoPlayback/MPV/GLPlayer.cpp b/src/WallpaperEngine/VideoPlayback/MPV/GLPlayer.cpp
+index 87ed7f0..8cc53d7 100644
+--- a/src/WallpaperEngine/VideoPlayback/MPV/GLPlayer.cpp
++++ b/src/WallpaperEngine/VideoPlayback/MPV/GLPlayer.cpp
+@@ -153,8 +153,9 @@ void GLPlayer::render () const {
+ 	    continue;
+ 	}
+ 
+-	this->m_width = this->m_doWeOwnFramebuffer ? width : WallpaperEngine::Render::Quality::dimension (width);
+-	this->m_height = this->m_doWeOwnFramebuffer ? height : WallpaperEngine::Render::Quality::dimension (height);
++	const auto factor = WallpaperEngine::Render::Quality::targetScale (width, height);
++	this->m_width = this->m_doWeOwnFramebuffer ? width : WallpaperEngine::Render::Quality::dimension (width, factor);
++	this->m_height = this->m_doWeOwnFramebuffer ? height : WallpaperEngine::Render::Quality::dimension (height, factor);
+ 	// reconfigure the texture
+ 	glBindTexture (GL_TEXTURE_2D, this->m_outputTexture);
+ 	glTexImage2D (GL_TEXTURE_2D, 0, GL_RGBA8, this->m_width, this->m_height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);

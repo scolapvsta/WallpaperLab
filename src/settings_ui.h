@@ -49,7 +49,7 @@ static void MultiChoice(int id,int x,int* y,int w,const char* label,const char**
 }
 static void ChoiceOverlay(void){
  if(choiceOpen<0)return;int id=choiceOpen,count=choiceCounts[id],visible=fminf(7,count);Rectangle box=choiceControls[id];
- float menuWidth=fmaxf(box.width,240);if(id==4||id==80||id==81)for(int n=0;n<count;n++)menuWidth=fmaxf(menuWidth,UiMeasure(choiceLabels[n],14)+44);menuWidth=fminf(menuWidth,GetScreenWidth()-16);
+ float menuWidth=fmaxf(box.width,240);if(id==4||id==80||id==81||id==124||id==125||id==126)for(int n=0;n<count;n++)menuWidth=fmaxf(menuWidth,UiMeasure(choiceLabels[n],14)+44);menuWidth=fminf(menuWidth,GetScreenWidth()-16);
  choiceList=(Rectangle){box.x,box.y+box.height+4,menuWidth,visible*34+8};choiceList.x=Clamp(choiceList.x,8,GetScreenWidth()-choiceList.width-8);if(choiceList.y+choiceList.height>GetScreenHeight()-12)choiceList.y=box.y-choiceList.height-4;
  Color oldSurface=surface,oldControl=control,oldHover=controlHover,oldLine=lineColor;surface.a=control.a=controlHover.a=lineColor.a=255;
  Rectangle old=inputClip;inputClip=(Rectangle){0,0,GetScreenWidth(),GetScreenHeight()};bool modal=modalDrawing;modalDrawing=true;choiceRendering=true;

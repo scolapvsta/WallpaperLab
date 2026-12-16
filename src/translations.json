@@ -13683,5 +13683,28 @@
     "Parçacık, geçiş ve etkileşim efektleri olmadan en fazla 30 FPS.",
     "Tối đa 30 FPS, tắt hạt, chuyển cảnh và hiệu ứng phản ứng.",
     "زیادہ سے زیادہ 30 FPS، ذرات، منتقلی اور ردعمل کے اثرات بند۔"
+  ],
+  "Su Hyprland, se la pausa è attiva, lo sfondo si ferma quando le finestre coprono almeno l’%s dello schermo.": [
+    "On Hyprland, with pausing enabled, the wallpaper freezes when windows cover at least %s of the screen.",
+    "Unter Hyprland pausiert der Hintergrund bei aktivierter Pause, sobald Fenster mindestens %s des Bildschirms bedecken.",
+    "En Hyprland, si la pausa está activada, el fondo se detiene cuando las ventanas cubren al menos el %s de la pantalla.",
+    "Sous Hyprland, si la pause est activée, le fond se fige quand les fenêtres couvrent au moins %s de l’écran.",
+    "No Hyprland, com a pausa ativada, o fundo para quando as janelas cobrem pelo menos %s da tela.",
+    "Op Hyprland pauzeert de achtergrond bij ingeschakelde pauze zodra vensters minstens %s van het scherm bedekken.",
+    "W Hyprland przy włączonym wstrzymywaniu tapeta zatrzymuje się, gdy okna zakrywają co najmniej %s ekranu.",
+    "În Hyprland, dacă pauza este activată, fundalul se oprește când ferestrele acoperă cel puțin %s din ecran.",
+    "På Hyprland pausas bakgrunden när fönster täcker minst %s av skärmen om paus är aktiverat.",
+    "在 Hyprland 上启用暂停后，窗口覆盖至少 %s 的屏幕时，壁纸会暂停。",
+    "在 Hyprland 上啟用暫停後，視窗覆蓋至少 %s 的螢幕時，桌布會暫停。",
+    "Hyprland で一時停止を有効にすると、ウィンドウが画面の %s 以上を覆ったときに壁紙が停止します。",
+    "Hyprland에서 일시 정지를 켜면 창이 화면의 %s 이상을 덮을 때 배경화면이 멈춥니다.",
+    "Hyprland पर विराम चालू होने पर, विंडो से कम से कम %s स्क्रीन ढक जाने पर वॉलपेपर रुक जाता है।",
+    "В Hyprland при включённой паузе обои останавливаются, если окна закрывают не менее %s экрана.",
+    "في Hyprland، عند تفعيل الإيقاف المؤقت، تتوقف الخلفية عندما تغطي النوافذ %s على الأقل من الشاشة.",
+    "Hyprland-এ বিরতি চালু থাকলে উইন্ডোগুলো স্ক্রিনের অন্তত %s ঢেকে দিলে ওয়ালপেপার থেমে যায়।",
+    "Di Hyprland, jika jeda diaktifkan, wallpaper berhenti saat jendela menutupi setidaknya %s layar.",
+    "Hyprland’da duraklatma açıksa pencereler ekranın en az %s’ini kapladığında duvar kâğıdı durur.",
+    "Trên Hyprland, khi bật tạm dừng, hình nền sẽ dừng khi các cửa sổ che ít nhất %s màn hình.",
+    "Hyprland پر وقفہ فعال ہونے کی صورت میں جب ونڈوز کم از کم %s اسکرین کو ڈھانپ لیں تو وال پیپر رک جاتا ہے۔"
   ]
 }

@@ -1,6 +1,6 @@
 # Wallpaper Lab user guide
 
-This guide describes **0.26.1-beta.1**, a pre-1.0 testing release. See
+This guide describes **0.27.0-beta.1**, a pre-1.0 testing release. See
 [beta status and known issues](STATUS.md) for verified scope and current limits.
 
 For installation, updates, rollback and removal, see the [installation guide](BETA.md).
@@ -30,13 +30,57 @@ and `--autostart off`. Manual `--restore` still works independently.
 | Setting | Default | Effect |
 | --- | --- | --- |
 | General → Lightweight interface | Off | Uses a solid background, removes transparency and decorative overlays, replaces live inspector readback with a thumbnail and reduces motion. Targets 45 FPS during input, 12 at rest and 6 when unfocused. Window antialiasing changes on reopen. |
-| Playback → GPU power saving | Off | Caps the integrated renderer at 30 FPS while respecting lower limits. Disables multisampling, bloom, particles, parallax, mouse input, audio analysis and desktop transitions. Audio playback follows your mute preference. |
-| Playback → Internal resolution | 100% | Scales each dimension of the main scene and layer targets, web viewport or video output. At 75% they have about 56% of the original pixels, at 50% about 25%. Monitor resolution stays unchanged. |
+| Playback → GPU power saving | Off | Caps the integrated renderer at 30 FPS while respecting lower limits. Disables multisampling, bloom, particles, parallax, mouse input, audio analysis and desktop transitions. Uses Automatic resolution unless you explicitly choose another limit. |
+| Playback → Internal resolution | Original normally, Automatic with GPU power saving | Sets the maximum render dimensions for the selected output or shared layout. |
+| Playback → Scale | 100% | Scales each dimension of the main scene and layer targets, web viewport or video output. At 75% they have about 56% of the original pixels, at 50% about 25%. Monitor resolution stays unchanged. |
+
+**Choosing a resolution**. In Settings → Playback, select the target monitor
+in single-monitor mode. **Automatic** uses the current display dimensions at
+launch. **Original** removes the limit. The menu lists 31 presets, with
+matching aspect ratios that fit the display first. Portrait monitors get
+rotated options. Panoramic and mirrored groups have separate shared choices.
+
+To override the setting for one wallpaper, open its **Target display** section
+and choose **Internal resolution**. Choose **Default** there to use the
+monitor preference again. Some Workshop wallpapers also have an author-provided
+resolution variant, which selects different source assets independently.
+
+The selected size is a ceiling. A 3840×2160 scene limited to 1280×720 uses
+1280×720 at 100% scale. A 1024×768 ceiling on that same 16:9 scene produces
+1024×576 to preserve its proportions. Smaller originals are never enlarged
+internally. The monitor mode, output size and wallpaper files stay unchanged.
+
+The same preferences can be set from a terminal. Reapply the wallpaper after
+changing a setting from the command line.
+
+```sh
+wallpaper-lab --render-resolution 1280x720
+wallpaper-lab --render-resolution 1024x768 PROJECT_ID
+wallpaper-lab --render-resolution default PROJECT_ID
+wallpaper-lab --render-resolution auto
+```
+
+**Playback → Frames per second** now offers 5 and 10 FPS for slow-moving wallpapers.
+The saved frame rate and explicit limits are unchanged when power saving
+is toggled. Reapply the wallpaper to use the new values.
+
+On Hyprland, GPU power saving freezes the last frame when windows cover at
+least 85% of each output used by the renderer. Switching to a less covered
+workspace resumes playback. Overlapping windows count once. This estimate
+uses window rectangles, so transparent windows can trigger it too. The live
+inspector can temporarily resume the wallpaper to request frames. Select
+**Keep playing** under fullscreen behavior to opt out of pausing, or choose
+the active-only policy to count only the focused window.
+
+For example, on a 1920×1080 display a 5120×1440 scene uses a 1920×540
+intermediate target at 100% with Automatic selected. At 50% the target is
+960×270. This saves GPU work on every layer but can soften an ultrawide
+wallpaper cropped to fill a narrower monitor. Framing and output size stay
+the same. Choose Original at 100% for the original scene resolution.
 
 For a slower GPU, start at 75% with power saving enabled. Switch to 50% for
 heavier projects. For sharper text or fine detail, use 100% and keep the FPS
-limit. Reapply the wallpaper after changing playback settings. Disabling power
-saving restores your saved choices. The two lightweight modes are independent.
+limit. The two lightweight modes are independent.
 The lightweight interface can be used without changing desktop animations.
 
 Web pages may rearrange responsive content at lower sizes. Some effects use
