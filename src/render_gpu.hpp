@@ -1,8 +1,10 @@
 #pragma once
-// Render GPU selection: lists DRM render nodes and maps a saved choice to a DRI_PRIME tag.
+// Render GPU selection: lists DRM render nodes and selects the offload method for their kernel driver.
 #include <algorithm>
 #include <cctype>
+#include <cstdlib>
 #include <filesystem>
+#include <string_view>
 #include <fstream>
 #include <string>
 #include <vector>
@@ -11,6 +13,7 @@ namespace lab {
 struct RenderGpu {
     std::string id;    // DRI_PRIME tag, e.g. pci-0000_12_00_0
     std::string label;
+    bool nvidiaOffload = false;
 };
 
 inline std::string readFirstLine(const std::filesystem::path& path) {
@@ -45,17 +48,41 @@ inline std::vector<RenderGpu> renderGpus(const std::filesystem::path& byPath="/d
         auto slot=name.substr(4,name.size()-4-7);
         auto id="pci-"+slot;std::replace(id.begin(),id.end(),':','_');std::replace(id.begin(),id.end(),'.','_');
         auto vendor=readFirstLine(pciDevices/slot/"vendor"),device=readFirstLine(pciDevices/slot/"device");
-        auto label=vendor.empty()?std::string():pciDeviceName(pciIds,vendor,device);
+        auto label=vendor.empty()||pciIds.empty()?std::string():pciDeviceName(pciIds,vendor,device);
         if(label.empty())label=vendor.empty()?slot:vendor.substr(vendor.starts_with("0x")?2:0)+":"+device.substr(device.starts_with("0x")?2:0);
-        gpus.push_back({id,label+" ("+slot+")"});
+        // Nouveau uses Mesa even on the same PCI hardware as the NVIDIA driver.
+        bool nvidia=vendor=="0x10de" && std::filesystem::read_symlink(pciDevices/slot/"driver",ec).filename()=="nvidia";
+        gpus.push_back({id,label+" ("+slot+")",nvidia});
     }
     std::sort(gpus.begin(),gpus.end(),[](const auto& a,const auto& b){return a.id<b.id;});
     return gpus;
 }
 
-// Empty means automatic: the renderer keeps the inherited environment.
-inline std::string driPrimeFor(const std::string& choice,const std::vector<RenderGpu>& gpus) {
-    for(const auto& gpu:gpus)if(gpu.id==choice)return choice;
-    return {};
+// A missing saved device is equivalent to Automatic.
+inline const RenderGpu* selectedGpu(const std::string& choice,const std::vector<RenderGpu>& gpus) {
+    for(const auto& gpu:gpus)if(gpu.id==choice)return &gpu;
+    return nullptr;
+}
+
+// Run only in the renderer, before creating any graphics context.
+inline void configureRenderGpu(const RenderGpu& gpu) {
+    unsetenv("__NV_PRIME_RENDER_OFFLOAD_PROVIDER");
+    if(gpu.nvidiaOffload) {
+        unsetenv("DRI_PRIME");
+        setenv("__NV_PRIME_RENDER_OFFLOAD","1",1);
+        setenv("__GLX_VENDOR_LIBRARY_NAME","nvidia",1);
+    } else {
+        unsetenv("__NV_PRIME_RENDER_OFFLOAD");
+        unsetenv("__GLX_VENDOR_LIBRARY_NAME");
+        setenv("DRI_PRIME",gpu.id.c_str(),1);
+    }
+}
+
+inline bool acceptsRenderer(const RenderGpu* gpu,std::string_view vendor,std::string_view renderer) {
+    if(!gpu)return true;
+    if(renderer.empty() || (gpu->nvidiaOffload && vendor!="NVIDIA Corporation"))return false;
+    for(auto marker:{"llvmpipe","softpipe","swrast","Software Rasterizer","SwiftShader"})
+        if(renderer.find(marker)!=std::string_view::npos)return false;
+    return true;
 }
 }

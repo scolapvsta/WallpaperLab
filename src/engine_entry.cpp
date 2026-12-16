@@ -1,5 +1,7 @@
 // Renderer entry point derived from Almamu/linux-wallpaperengine src/main.cpp (GPL-3.0).
 // Wallpaper Lab embeds the engine library and reports readiness after rendering.
+#include <GL/glew.h>
+#include "render_gpu.hpp"
 #include "WallpaperEngine/Application/ApplicationContext.h"
 #include "WallpaperEngine/Application/WallpaperApplication.h"
 #include "WallpaperEngine/Logging/Log.h"
@@ -31,8 +33,8 @@ int engineMain(int argc,char**argv,const std::string& ready) {
         unsetenv("WALLPAPER_LAB_HIDDEN_RENDER");
         unsetenv("WALLPAPER_LAB_RENDER_SCALE");
         unsetenv("WALLPAPER_LAB_LIGHTWEIGHT");
+        std::string gpuId;
         for(int i=1;i<argc;i++){
-            // DRI_PRIME must be set before EGL/Vulkan initialize; child processes inherit it.
             if(std::string(argv[i])=="--lab-owner"){if(++i>=argc)throw std::runtime_error("Missing renderer owner");owner=nlohmann::json::parse(argv[i]);if(!ownerAlive(owner))throw std::runtime_error("Renderer owner is no longer alive");
             }else if(std::string(argv[i])=="--lab-parent"){
                 if(++i>=argc)throw std::runtime_error("Missing renderer owner");
@@ -45,7 +47,7 @@ int engineMain(int argc,char**argv,const std::string& ready) {
                 if(++i>=argc || (std::string_view(argv[i])!="50" && std::string_view(argv[i])!="75"))
                     throw std::runtime_error("Invalid render scale");
                 setenv("WALLPAPER_LAB_RENDER_SCALE",argv[i],1);
-            }else if(std::string(argv[i])=="--lab-gpu"){if(++i>=argc)throw std::runtime_error("GPU mancante");setenv("DRI_PRIME",argv[i],1);
+            }else if(std::string(argv[i])=="--lab-gpu"){if(++i>=argc)throw std::runtime_error("GPU mancante");gpuId=argv[i];
             }else if(std::string(argv[i])=="--lab-transition"){if(++i>=argc)throw std::runtime_error("Transizione mancante");setenv("WALLPAPER_LAB_TRANSITION",argv[i],1);
             }else if(std::string(argv[i])=="--lab-layout"){
                 if(++i>=argc)throw std::runtime_error("Geometria del panorama mancante");
@@ -61,6 +63,11 @@ int engineMain(int argc,char**argv,const std::string& ready) {
         if(layout.empty())unsetenv("WALLPAPER_LAB_SPAN_LAYOUT");else setenv("WALLPAPER_LAB_SPAN_LAYOUT",layout.c_str(),1);
         if(position.empty())unsetenv("WALLPAPER_LAB_POSITION");else setenv("WALLPAPER_LAB_POSITION",position.c_str(),1);
         for(auto [name,value]:std::vector<std::pair<const char*,std::string>>{{"WALLPAPER_LAB_PROFILE_FILE",profileFile},{"WALLPAPER_LAB_LIVE_FILE",liveFile},{"WALLPAPER_LAB_PROJECT",project},{"WALLPAPER_LAB_FEED_DIR",feed}}){if(value.empty())unsetenv(name);else setenv(name,value.c_str(),1);}
+        // Recheck the driver at launch without loading the PCI name database.
+        std::vector<lab::RenderGpu> devices;
+        if(!gpuId.empty())devices=lab::renderGpus("/dev/dri/by-path","/sys/bus/pci/devices",{});
+        auto gpu=lab::selectedGpu(gpuId,devices);
+        if(gpu)lab::configureRenderGpu(*gpu);
         int engineCount=engineArgs.size();engineArgs.push_back(nullptr);
         WallpaperEngine::Application::ApplicationContext context(engineCount,engineArgs.data());
         context.loadSettingsFromArgv();
@@ -69,6 +76,15 @@ int engineMain(int argc,char**argv,const std::string& ready) {
         std::signal(SIGTERM,stopHandler);std::signal(SIGINT,stopHandler);
         if(context.settings.render.mode==WallpaperEngine::Application::ApplicationContext::DESKTOP_BACKGROUND)lab::prepareDesktopSurface();
         app.setup();
+        const auto* vendor=reinterpret_cast<const char*>(glGetString(GL_VENDOR));
+        const auto* renderer=reinterpret_cast<const char*>(glGetString(GL_RENDERER));
+        std::cerr<<"OpenGL renderer: "<<(renderer?renderer:"unknown")<<" ("<<(vendor?vendor:"unknown")<<")\n";
+        // Exit before the readiness handshake so the previous wallpaper stays active.
+        if(!lab::acceptsRenderer(gpu,vendor?vendor:"",renderer?renderer:"")){
+            std::cerr<<"Cannot use selected GPU "<<gpu->id<<", refusing fallback renderer\n";
+            app.cleanup();
+            return 1;
+        }
         int frames=0;bool reportedReady=false;auto lastAudio=std::chrono::steady_clock::time_point{};
         auto lastOwner=std::chrono::steady_clock::time_point{};
         WallpaperEngine::Render::Helpers::ProfileStamp audioStamp, profileStamp;

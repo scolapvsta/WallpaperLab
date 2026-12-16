@@ -1,6 +1,6 @@
 # Wallpaper Lab user guide
 
-This guide describes **0.26.0-beta.1**, a pre-1.0 testing release. See
+This guide describes **0.26.1-beta.1**, a pre-1.0 testing release. See
 [beta status and known issues](STATUS.md) for verified scope and current limits.
 
 For installation, updates, rollback and removal, see the [installation guide](BETA.md).
@@ -361,13 +361,21 @@ the wallpaper; per-project settings follow it across display modes and switches.
 
 On systems with more than one GPU, **Settings → Playback → Rendering GPU** picks
 the device that renders wallpapers. **Automatic** keeps the system default.
-Choosing a device sets `DRI_PRIME` for the renderer only, so an integrated GPU
-can render while the discrete GPU's memory stays free for other work. The
-compositor still copies frames to the GPU driving the display. The choice
-applies the next time a wallpaper starts; a missing device falls back to
-Automatic. Selection uses Mesa's `DRI_PRIME`; proprietary NVIDIA offload is
-not configured or certified by this setting. AMD integrated rendering has been
-checked locally; see the verification record for hardware coverage.
+The next wallpaper launch uses the selected device. A missing device reverts
+to Automatic for that launch. The setting affects only the native renderer.
+The compositor still presents frames on the display GPU.
+
+Mesa drivers, including Nouveau, use `DRI_PRIME`. The NVIDIA driver uses PRIME
+render offload. On a hybrid laptop this can free integrated GPU time for the
+desktop while increasing dedicated GPU memory use and battery draw. With
+multiple NVIDIA devices the driver chooses the offload GPU.
+
+If an explicit selection produces a known software renderer or NVIDIA offload
+returns a different vendor, Wallpaper Lab cancels the replacement and keeps
+the previous wallpaper running. Check the **OpenGL renderer** line in
+`${XDG_STATE_HOME:-~/.local/state}/wallpaper-lab/renderer.log` after applying
+a wallpaper. Automatic preserves the inherited driver environment and allows
+software rendering.
 
 Global and local audio controls mute immediately without restarting. Web mute
 covers media elements, Web Audio and iframes, including reloads and page-side

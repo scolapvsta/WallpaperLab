@@ -206,7 +206,7 @@ std::vector<std::string> renderArgs(const Item& item,const json& prefs,bool prev
     if(light)args.push_back("--lab-lightweight");
     const int scale=prefs.value("render_scale",100);
     if(scale!=100)args.insert(args.end(),{"--lab-scale",std::to_string(scale)});
-    if(auto prime=lab::driPrimeFor(prefs.value("render_gpu",std::string()),renderGpuList);!prime.empty())args.insert(args.end(),{"--lab-gpu",prime});
+    if(auto gpu=lab::selectedGpu(prefs.value("render_gpu",std::string()),renderGpuList))args.insert(args.end(),{"--lab-gpu",gpu->id});
     if(!enabled("reactive","disable_audio_processing"))args.push_back("--no-audio-processing");
     if(!enabled("mouse","disable_mouse"))args.push_back("--disable-mouse");
     if(!enabled("parallax","disable_parallax"))args.push_back("--disable-parallax");

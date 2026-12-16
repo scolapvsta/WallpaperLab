@@ -10,6 +10,7 @@ from PIL import Image
 parser = argparse.ArgumentParser()
 parser.add_argument('--app',type=Path,required=True)
 parser.add_argument('--output',type=Path,required=True)
+parser.add_argument('--gpu',help='PCI tag for explicit renderer and Mesa software fallback checks')
 args = parser.parse_args()
 app = args.app.resolve()
 root = args.output.resolve()
@@ -40,6 +41,8 @@ try:
     doc = json.loads(settings.read_text()) if settings.exists() else {}
     doc.update(path=selected,mode='single',screen=0,monitor_wallpapers={output:selected},
                lightweight=True,fps=90,render_scale=50,muted=True,theme_scoped_v3=True)
+    if args.gpu:
+        doc["render_gpu"] = args.gpu
     settings.parent.mkdir(parents=True,exist_ok=True)
     settings.write_text(json.dumps(doc))
     original = settings.read_bytes()
@@ -65,6 +68,21 @@ try:
     run('--session-start')
     assert status()['pid']==first['pid']
     assert settings.read_bytes()==original and not (root/'STATE/wallpaper-lab/selector.lock').exists()
+    if args.gpu:
+        assert cmd[cmd.index('--lab-gpu')+1]==args.gpu
+        log = root/'STATE/wallpaper-lab/renderer.log'
+        print(next(line for line in log.read_text().splitlines() if 'OpenGL renderer:' in line))
+        # Force EGL onto the Mesa software path for this replacement only.
+        mesa = Path('/usr/share/glvnd/egl_vendor.d/50_mesa.json')
+        assert mesa.exists()
+        software = env | {'__EGL_VENDOR_LIBRARY_FILENAMES': str(mesa),
+                          'LIBGL_ALWAYS_SOFTWARE': '1', 'LP_NUM_THREADS': '1'}
+        failed = subprocess.run([launcher,'--apply',selected],env=software,timeout=45,capture_output=True)
+        assert failed.returncode and 'refusing fallback renderer' in log.read_text()
+        after = status()
+        assert after['alive'] and (after['pid'],after['start'])==(first['pid'],first['start'])
+        assert settings.read_bytes()==original
+        print('Forced software fallback rejected, original renderer preserved')
     assert not json.loads(run('--autostart','off'))['enabled']
     assert status()['pid']==first['pid']
     run('--stop')

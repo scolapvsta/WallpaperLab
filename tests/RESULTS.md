@@ -8,9 +8,49 @@ outside Git under `local/` or isolated XDG directories.
 
 ## Current beta baseline
 
-The current version is **0.26.0-beta.1**. Earlier 1.x–2.x labels below identify
+The current version is **0.26.1-beta.1**. Earlier 1.x–2.x labels below identify
 historical development snapshots, not stable support guarantees. Current scope,
 known issues and release criteria are tracked in [beta status](../docs/STATUS.md).
+
+## Hybrid GPU selection — 2026-12-16 (0.26.1-beta.1)
+
+An Intel display GPU drove a 1920×1080 144 Hz Wayland output under Hyprland.
+The second GPU used the NVIDIA driver. On this system Mesa's PCI selection
+alone produced llvmpipe with 16 worker threads. An EGL probe and a live scene
+confirmed that NVIDIA PRIME offload reached the dedicated GPU.
+
+The following seven-second samples isolated the renderer process before
+rebuilding. Both used the same animated scene, 15 FPS cap, 100% render scale,
+GPU power saving enabled and sound muted. The comparison used the previous
+binary with its original environment and then with NVIDIA offload enabled.
+
+| Renderer | CPU share across 16 logical CPUs | Proportional RAM (PSS) |
+| --- | ---: | ---: |
+| llvmpipe | 89.09% | 621 MiB |
+| NVIDIA PRIME | 0.09% | 322 MiB |
+
+The selector was open in the first sample and used a separate 0.54% CPU and
+198 MiB PSS. It was closed for the second sample. The dedicated GPU also
+allocated about 541 MiB for the scene. The RAM figures exclude dedicated
+graphics memory. A small Wayland presentation probe reported 144 Hz in both
+samples. This does not measure workspace animation latency or guarantee
+that all other applications remain smooth.
+
+Checks on the rebuilt beta without external offload overrides:
+
+- Passed 25/25 CTest cases, including PCI enumeration, NVIDIA and Nouveau
+  driver fixtures, environment switching and software renderer detection.
+- The same desktop scene reported NVIDIA in OpenGL and appeared under the
+  same PID in `nvidia-smi`. Three native 1920×1080 frame captures differed.
+- Tested isolated session starts with Automatic, NVIDIA and Intel graphics.
+  With each explicit choice, forced Mesa software rendering on a replacement.
+  The new renderer exited before readiness. The prior PID, start time and
+  preferences were preserved. No reboot or system-wide GPU change was needed.
+- Catalog scan, scene/video previews, foreign-process protection and all six
+  video/web output checks at 100%, 75% and 50% passed.
+
+Only one NVIDIA GPU was available. Multi-NVIDIA device selection and other
+driver combinations remain unverified.
 
 ## Session restore and render quality — 2026-12-16 (0.26.0-beta.1)
 
