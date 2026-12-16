@@ -5,7 +5,6 @@ typedef struct {char* text;char family[96];int size,revision,width,height;Textur
 static ShapedText shapedCache[1024];static unsigned shapedClock,shapedRasterizations;
 typedef struct {char* text;uint64_t hash;int revision,size,width;} TextMeasure;
 static TextMeasure textMeasures[8192];
-static bool ComplexText(const char* s){return s&&*s;}
 static uint64_t TextHash(const char* text,int size,const char* family){uint64_t h=1469598103934665603ull;for(const unsigned char* p=(const unsigned char*)text;*p;p++)h=(h^*p)*1099511628211ull;for(const unsigned char* p=(const unsigned char*)family;*p;p++)h=(h^*p)*1099511628211ull;return h^(uint64_t)size*7919u;}
 static PangoFontDescription* TextDescription(int size,const char* family){PangoFontDescription* font=pango_font_description_new();pango_font_description_set_family(font,family);pango_font_description_set_absolute_size(font,size*.92*PANGO_SCALE);pango_font_description_set_weight(font,lab_option("font_weight")==2?PANGO_WEIGHT_BOLD:lab_option("font_weight")==0?PANGO_WEIGHT_MEDIUM:PANGO_WEIGHT_SEMIBOLD);return font;}
 // Measurement never allocates a raylib image, texture or GL upload.

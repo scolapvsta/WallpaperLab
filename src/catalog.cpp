@@ -10,6 +10,9 @@
 #include <sstream>
 #include <stdexcept>
 #include <spawn.h>
+#include <fcntl.h>
+#include "video_scan.hpp"
+#include <mutex>
 #include <sys/wait.h>
 #include <unistd.h>
 extern char **environ;
@@ -28,7 +31,7 @@ void writeJson(const fs::path& path, const json& value) {
     fs::rename(tmp,path);
 }
 std::vector<std::string> capture(const std::vector<std::string>& args) {
-    int pipes[2]; if (pipe(pipes)) throw std::runtime_error("pipe failed");
+    int pipes[2]; if (pipe2(pipes,O_CLOEXEC)) throw std::runtime_error("pipe failed");
     posix_spawn_file_actions_t fa; posix_spawn_file_actions_init(&fa);
     posix_spawn_file_actions_adddup2(&fa,pipes[1],STDOUT_FILENO);
     posix_spawn_file_actions_addclose(&fa,pipes[0]); posix_spawn_file_actions_addclose(&fa,pipes[1]);
@@ -175,7 +178,7 @@ static json sceneMetadata(const fs::path& project,const std::string& file) {
     if(!stream.read(text.data(),length))return {};
     return json::parse(text);
 }
-static void metadata(Item& item,const json& project,const fs::path& path,bool probeVideos) {
+static void metadata(Item& item,const json& project,const fs::path& path) {
     // Optional metadata errors must never make an otherwise playable project invalid.
     try {
         auto general=project.value("general",json::object());
@@ -188,23 +191,74 @@ static void metadata(Item& item,const json& project,const fs::path& path,bool pr
                 if(projection.contains("width")&&projection["width"].is_number())item.width=projection["width"].get<int>();
                 if(projection.contains("height")&&projection["height"].is_number())item.height=projection["height"].get<int>();
             }
-        } else if(item.type=="video"&&probeVideos){
-            auto media=fs::weakly_canonical(path/stringValue(project,"file"));
-            auto rel=media.lexically_relative(path);
-            if(!rel.empty()&&*rel.begin()!=".."&&fs::is_regular_file(media)){
-                auto output=capture({"ffprobe","-v","quiet","-protocol_whitelist","file","-select_streams","v:0","-show_entries","stream=width,height","-of","json",media.string()});
-                if(!output.empty()){
-                    auto data=json::parse(output[0]);
-                    if(data.contains("streams")&&!data["streams"].empty()){
-                        item.width=data["streams"][0].value("width",0);item.height=data["streams"][0].value("height",0);
-                    }
-                }
-            }
         }
         if(item.width<1||item.height<1||item.width>65536||item.height>65536)item.width=item.height=0;
     }catch(...){}
 }
-std::vector<Item> scan(const std::vector<fs::path>& roots,bool probeVideos) {
+// Keep media parsing isolated in ffprobe. A scan only retains dimensions
+// for files still in this library. A changed size or mtime invalidates a hit.
+class VideoDimensions {
+    struct Pending {std::string project; fs::path file; json stamp;};
+    std::vector<Pending> pending;
+    json previous=json::object(), current=json::object();
+    fs::path cache=stateDir()/"video-dimensions.json";
+public:
+    explicit VideoDimensions(bool probe){
+        if(probe)try{if(fs::is_regular_file(cache))previous=readJson(cache);}catch(...){}
+    }
+    void request(Item& item,const fs::path& root,const json& project){
+        try {
+            auto media=fs::weakly_canonical(root/stringValue(project,"file"));
+            auto rel=media.lexically_relative(root);
+            if(rel.empty()||*rel.begin()==".."||!fs::is_regular_file(media))return;
+            json stamp={fs::file_size(media),fs::last_write_time(media).time_since_epoch().count()};
+            if(previous.contains(media.string())){
+                auto& row=previous.at(media.string());
+                if(row.is_array() && row.size()==3 && row[0]==stamp && row[1].is_number_integer() && row[2].is_number_integer()
+                    && row[1]>0 && row[1]<=65536 && row[2]>0 && row[2]<=65536){
+                    item.width=row[1];item.height=row[2];
+                    current[media.string()]=row;
+                    return;
+                }
+            }
+            pending.push_back({item.path,media,stamp});
+        }catch(...){} // Unreadable optional metadata must not hide a project.
+    }
+    VideoSizes probe(){
+        VideoSizes sizes;
+        for(auto& job:pending)try{
+            auto output=capture({"ffprobe","-v","quiet","-protocol_whitelist","file","-select_streams","v:0","-show_entries","stream=width,height","-of","json",job.file.string()});
+            auto stream=json::parse(output.at(0)).at("streams").at(0);
+            int w=stream.at("width"),h=stream.at("height");
+            if(w<1||w>65536||h<1||h>65536)continue;
+            sizes[job.project]={w,h};
+            current[job.file.string()]={job.stamp,w,h};
+        }catch(...){}
+        if(current!=previous && current.size()<=4096)try{
+            static std::mutex writeLock;
+            std::lock_guard lock(writeLock);
+            writeJson(cache,current);
+        }catch(...){}
+        return sizes;
+    }
+    void finish(std::vector<Item>& items,VideoScan* task){
+        if(task && !pending.empty())
+            *task=std::async(std::launch::async,[jobs=std::move(*this)]()mutable{return jobs.probe();});
+        else mergeVideoSizes(items,probe());
+    }
+};
+void mergeVideoSizes(std::vector<Item>& items,const VideoSizes& sizes){
+    for(auto& item:items){
+        if(item.type!="video" || item.width>0)continue;
+        auto found=sizes.find(item.path);
+        if(found==sizes.end())continue;
+        auto size=found->second;
+        item.width=size.first;item.height=size.second;
+        auto pos=std::lower_bound(item.supported.begin(),item.supported.end(),size);
+        if(pos==item.supported.end()||*pos!=size)item.supported.insert(pos,size);
+    }
+}
+static std::vector<fs::path> projectDirectories(const std::vector<fs::path>& roots) {
     std::vector<fs::path> projects;
     for(auto root:roots) {
         if(!fs::is_directory(root)) continue;
@@ -212,9 +266,10 @@ std::vector<Item> scan(const std::vector<fs::path>& roots,bool probeVideos) {
             if(entry.is_directory()&&!entry.path().filename().string().starts_with(".import-"))projects.push_back(entry.path());
         }
     }
-    return scanProjects(projects,probeVideos);
+    return projects;
 }
-std::vector<Item> scanProjects(const std::vector<fs::path>& projects,bool probeVideos) {
+static std::vector<Item> readProjects(const std::vector<fs::path>& projects,bool probeVideos,VideoScan* task) {
+    VideoDimensions dimensions(probeVideos);
     std::vector<Item> out; std::set<fs::path> seen;fs::path localRoot;try{auto file=configDir()/"settings.json";localRoot=fs::weakly_canonical(localLibrary(fs::exists(file)?readJson(file):json::object()));}catch(...){}
     for(const auto& project:projects) {
             if(!fs::is_directory(project) || !fs::is_regular_file(project/"project.json")) continue;
@@ -240,8 +295,10 @@ std::vector<Item> scanProjects(const std::vector<fs::path>& projects,bool probeV
                     auto f=stringValue(j,"file");
                     if(f.empty() || !fs::is_regular_file((item.source.is_null()?path:fs::path(j.value("_lab_base",path.string())))/f)) item.reason="File del progetto mancante";
                 }
-                if(item.type=="scene"||item.type=="video"||item.type=="web")metadata(item,j,assetPath,probeVideos);
+                if(item.type=="scene"||item.type=="video"||item.type=="web")metadata(item,j,assetPath);
                 if(item.origin=="local"){item.width=j.value("lab_width",item.width);item.height=j.value("lab_height",item.height);if(j.value("lab_media_kind",std::string())=="image")item.type="image";}
+                if(probeVideos && item.type=="video" && (item.width<=0 || item.height<=0))
+                    dimensions.request(item,assetPath,j);
                 declaredResolutions(item,j);
                 auto general=j.value("general",json::object());
                 if(general.is_object()&&general.contains("properties")&&general["properties"].is_object())item.properties=general["properties"];
@@ -249,6 +306,17 @@ std::vector<Item> scanProjects(const std::vector<fs::path>& projects,bool probeV
             } catch(const std::exception& e) {item.type="invalid"; item.reason=e.what();}
             out.push_back(std::move(item));
     }
+    if(probeVideos)dimensions.finish(out,task);
     std::sort(out.begin(),out.end(),[](const Item&a,const Item&b){return lower(a.title)<lower(b.title);});return out;
 }
+std::vector<Item> scanProjects(const std::vector<fs::path>& projects,bool probeVideos){
+    return readProjects(projects,probeVideos,nullptr);
+}
+std::vector<Item> scan(const std::vector<fs::path>& roots,bool probeVideos){
+    return scanProjects(projectDirectories(roots),probeVideos);
+}
+std::vector<Item> scanForSelector(const std::vector<fs::path>& roots,VideoScan& task){
+    return readProjects(projectDirectories(roots),true,&task);
+}
+
 }

@@ -1,6 +1,6 @@
 # Native login screen (experimental)
 
-Beta 0.25.0-beta.1 includes the native editor previously labeled 2.0–2.5.1, which replaced the SDDM preview experiment. Wallpaper Lab supplies
+Beta 0.25.1-beta.1 includes the native editor previously labeled 2.0–2.5.1, which replaced the SDDM preview experiment. Wallpaper Lab supplies
 its own editor, native wallpaper rendering, widgets and login controls. greetd
 provides PAM authentication and session startup; Hyprland provides the dedicated
 pre-login Wayland compositor. The normal desktop launcher is not required at boot.
@@ -114,11 +114,20 @@ Up/Down, Home/End and Enter; Escape dismisses the menu without changing the choi
 The real greeter starts only installed, trusted Wayland session entries after
 successful authentication.
 
+Starting with 0.25.1-beta.1, the hidden Wayland renderer allocates the
+requested surface size before creating the graphics context. The editor checks
+the returned dimensions and regenerates legacy captures under a new cache key.
+Existing image settings, including manual zoom and offsets, still apply. The
+single and mirror editor views follow the compositor's output aspect ratios.
+A panorama continues to use the configured display layout.
+
 The editor renders and caches a neutral still frame of the selected project in
 its original aspect ratio. Image controls are then applied by the editor shader,
 so adjusting a slider does not reload the scene. Cached stills load immediately;
 first-time capture runs asynchronously in a bounded hidden renderer. While it
-loads, the editor labels the fallback as a Workshop thumbnail. Such thumbnails
+loads, the editor labels the fallback as a Workshop thumbnail. If the renderer
+produces only blank frames during startup, the thumbnail remains available and
+the editor skips caching the blank output. Such thumbnails
 may differ from the full project. The live preview shows actual animation and
 output geometry; it uses a process identity guard that survives completion of the
 background launch worker.

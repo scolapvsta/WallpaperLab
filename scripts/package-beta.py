@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Build an allowlisted Arch beta installer from build outputs, never personal runtime data."""
-import argparse, hashlib, json, os, pathlib, shutil, subprocess, tempfile, zipfile
+import argparse, gzip, hashlib, json, os, pathlib, shutil, subprocess, tempfile, zipfile
 from release_version import release_version
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 CEF_FILES = ['libcef.so','libEGL.so','libGLESv2.so','libvk_swiftshader.so',
@@ -30,7 +30,9 @@ def main():
   licenses=runtime/'licenses';licenses.mkdir()
   for source,dest in [(ROOT/'LICENSE','GPL-3.0.txt'),(ROOT/'THIRD_PARTY.md','THIRD_PARTY.md'),(ROOT/'assets/LICENSE.hellpaper','LICENSE.hellpaper'),(ROOT/'assets/LICENSE.raylib','LICENSE.raylib')]:shutil.copy2(source,licenses/dest)
   cef=next((a.engine_build/'cef').glob('cef_binary_*_linux64_minimal'))
-  for name in ['LICENSE.txt','CREDITS.html','README.txt']:shutil.copy2(cef/name,licenses/('CEF-'+name))
+  for name in ['LICENSE.txt','README.txt']:shutil.copy2(cef/name,licenses/('CEF-'+name))
+  with (cef/'CREDITS.html').open('rb') as credits,gzip.open(licenses/'CEF-CREDITS.html.gz','wb') as compressed:
+   shutil.copyfileobj(credits,compressed)
   shutil.copytree(ROOT/'vendor/engine/src/External/kissfft/LICENSES',licenses/'kissfft')
   shutil.copy2(ROOT/'assets/wallpaper-lab.svg',stage/'wallpaper-lab.svg')
   for name in ['arch-dependencies.json','steam-runtime.json']:shutil.copy2(ROOT/'packaging'/name,stage/name)

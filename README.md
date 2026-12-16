@@ -6,11 +6,11 @@ Animated wallpapers, a native Steam Workshop browser, and a customizable desktop
 carousel for **Arch Linux x86_64**. One application combines a raylib interface
 with the linux-wallpaperengine renderer. GPL-3.0.
 
-**Current version: 0.25.0-beta.1 — open beta, not a stable 1.0 release.**
-This beta consolidates all work previously labeled 1.x through 2.5.1, including
-the native login-screen editor. The lower number changes the release policy,
-not the feature set or preference format. Future builds remain beta until the
-maintainer explicitly approves stable 1.0.
+**Current version: 0.25.1-beta.1 — open beta, not a stable 1.0 release.**
+This update fixes clipped or corrupt login editor frames on Wayland. The
+library now loads visible thumbnails on demand, reuses video dimensions and
+slows down the selector when idle. Desktop playback and carousel timings
+remain independently configurable.
 
 See [current status, known issues and the version mapping](docs/STATUS.md).
 Historical tags and reports retain their original labels. The former `v1.0.0`
@@ -19,16 +19,16 @@ recommended installer and does not contain the current features.
 
 ## Download and install
 
-[**Download the Arch Linux beta installer**](https://github.com/scolapvsta/WallpaperLab/releases/download/v0.25.0-beta.1/Wallpaper-Lab-0.25.0-beta.1-Arch-x86_64.run)
- · [Release notes and checksums](https://github.com/scolapvsta/WallpaperLab/releases/tag/v0.25.0-beta.1)
+[**Download the Arch Linux beta installer**](https://github.com/scolapvsta/WallpaperLab/releases/download/v0.25.1-beta.1/Wallpaper-Lab-0.25.1-beta.1-Arch-x86_64.run)
+ · [Release notes and checksums](https://github.com/scolapvsta/WallpaperLab/releases/tag/v0.25.1-beta.1)
 
 Open a terminal in the download folder and run:
 
 ```sh
-bash Wallpaper-Lab-0.25.0-beta.1-Arch-x86_64.run
+bash Wallpaper-Lab-0.25.1-beta.1-Arch-x86_64.run
 ```
 
-Alternatively, download [Install-Wallpaper-Lab.sh](https://github.com/scolapvsta/WallpaperLab/releases/download/v0.25.0-beta.1/Install-Wallpaper-Lab.sh) and run `sh Install-Wallpaper-Lab.sh`. This small helper downloads this exact beta installer, checks its published SHA-256 checksum and starts the guided setup. Checksums detect corruption; download only from the official repository.
+Alternatively, download [Install-Wallpaper-Lab.sh](https://github.com/scolapvsta/WallpaperLab/releases/download/v0.25.1-beta.1/Install-Wallpaper-Lab.sh) and run `sh Install-Wallpaper-Lab.sh`. This small helper downloads this exact beta installer, checks its published SHA-256 checksum and starts the guided setup. Checksums detect corruption; download only from the official repository.
 
 The guided installer verifies its payload, checks Arch dependencies, offers to
 install missing packages with `sudo pacman`, and adds Wallpaper Lab to your app

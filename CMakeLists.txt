@@ -37,7 +37,10 @@ add_library(engine SHARED IMPORTED)
 set_target_properties(engine PROPERTIES IMPORTED_LOCATION "${ENGINE_BUILD}/output/liblinux-wallpaperengine-lib.so")
 add_library(cef SHARED IMPORTED)
 set_target_properties(cef PROPERTIES IMPORTED_LOCATION "${ENGINE_BUILD}/output/libcef.so")
-add_executable(wallpaper-lab "${TRANSLATIONS_HEADER}" src/app.cpp src/workshop.cpp src/i18n.cpp src/displays.cpp src/catalog.cpp src/preferences.cpp src/shortcuts.cpp src/popup.cpp src/engine_entry.cpp src/login_config.cpp src/login_canvas.cpp src/login_auth.cpp src/login_runtime.cpp src/selector.c src/gif.c)
+# Catalog scanning is shared by the app and the fixture binaries.
+add_library(lab-catalog OBJECT src/catalog.cpp)
+target_include_directories(lab-catalog PRIVATE src vendor/engine/src/External/json/include)
+add_executable(wallpaper-lab "${TRANSLATIONS_HEADER}" src/app.cpp src/workshop.cpp src/i18n.cpp src/displays.cpp $<TARGET_OBJECTS:lab-catalog> src/preferences.cpp src/shortcuts.cpp src/popup.cpp src/engine_entry.cpp src/login_config.cpp src/login_canvas.cpp src/login_auth.cpp src/login_runtime.cpp src/selector.c src/gif.c)
 target_compile_definitions(wallpaper-lab PRIVATE WALLPAPER_LAB_SOURCE_ASSETS="assets" _GNU_SOURCE WALLPAPER_LAB_VERSION="${WALLPAPER_LAB_VERSION}")
 target_include_directories(wallpaper-lab PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated" src vendor/engine/src vendor/engine/src/External/kissfft vendor/engine/src/External/json/include ${CEF_ROOT} ${SDL2_INCLUDE_DIRS} "${CMAKE_CURRENT_SOURCE_DIR}/local/sysroot/usr/include")
 # Chromium's close() interposer uses RTLD_NEXT. Keep CEF before libc in the
@@ -47,7 +50,7 @@ target_link_options(wallpaper-lab PRIVATE "-Wl,-rpath-link,${CMAKE_CURRENT_SOURC
 set_target_properties(wallpaper-lab PROPERTIES BUILD_RPATH "${ENGINE_BUILD}/output;${CMAKE_CURRENT_SOURCE_DIR}/local/sysroot/usr/lib" INSTALL_RPATH "$ORIGIN;$ORIGIN/lib;$ORIGIN/deps")
 set_target_properties(wallpaper-lab PROPERTIES ENABLE_EXPORTS ON)
 enable_testing()
-add_executable(catalog-test tests/catalog_test.cpp src/catalog.cpp)
+add_executable(catalog-test tests/catalog_test.cpp $<TARGET_OBJECTS:lab-catalog>)
 target_include_directories(catalog-test PRIVATE src vendor/engine/src/External/json/include)
 add_test(NAME catalog COMMAND catalog-test)
 add_executable(gif-test tests/gif_test.c src/gif.c)
@@ -61,15 +64,15 @@ install(FILES assets/caelestia_palette.py assets/caelestia_cli.py DESTINATION . 
 configure_file(assets/caelestia_palette.py caelestia_palette.py COPYONLY)
 configure_file(assets/caelestia_cli.py caelestia_cli.py COPYONLY)
 
-add_executable(preferences-test tests/preferences_test.cpp src/preferences.cpp src/shortcuts.cpp src/catalog.cpp)
+add_executable(preferences-test tests/preferences_test.cpp src/preferences.cpp src/shortcuts.cpp $<TARGET_OBJECTS:lab-catalog>)
 target_include_directories(preferences-test PRIVATE src vendor/engine/src/External/json/include)
 add_test(NAME preferences COMMAND preferences-test)
 
-add_executable(popup-test tests/popup_test.cpp src/popup.cpp src/catalog.cpp)
+add_executable(popup-test tests/popup_test.cpp src/popup.cpp $<TARGET_OBJECTS:lab-catalog>)
 target_include_directories(popup-test PRIVATE src vendor/engine/src/External/json/include)
 add_test(NAME popup COMMAND popup-test)
 
-add_executable(display-layout-test tests/display_layout_test.cpp src/displays.cpp src/catalog.cpp)
+add_executable(display-layout-test tests/display_layout_test.cpp src/displays.cpp $<TARGET_OBJECTS:lab-catalog>)
 target_include_directories(display-layout-test PRIVATE src vendor/engine/src vendor/engine/src/External/json/include)
 add_test(NAME display-layout COMMAND display-layout-test)
 
@@ -89,7 +92,7 @@ add_executable(project-properties-test tests/project_properties_test.cpp)
 target_include_directories(project-properties-test PRIVATE src vendor/engine/src vendor/engine/src/External/json/include)
 add_test(NAME project-properties COMMAND project-properties-test)
 
-add_executable(project-source-test tests/project_source_test.cpp src/catalog.cpp)
+add_executable(project-source-test tests/project_source_test.cpp $<TARGET_OBJECTS:lab-catalog>)
 target_include_directories(project-source-test PRIVATE src vendor/engine/src/External/json/include)
 add_test(NAME project-source COMMAND project-source-test)
 add_executable(render-gpu-test tests/render_gpu_test.cpp)
@@ -103,7 +106,7 @@ target_link_libraries(text-cache-graphics-test PRIVATE raylib PkgConfig::PANGO m
 
 add_test(NAME i18n-source-coverage COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/tests/i18n_coverage.py")
 
-add_executable(caelestia-integration-test tests/caelestia_integration_test.cpp src/catalog.cpp)
+add_executable(caelestia-integration-test tests/caelestia_integration_test.cpp $<TARGET_OBJECTS:lab-catalog>)
 target_include_directories(caelestia-integration-test PRIVATE src vendor/engine/src/External/json/include)
 add_test(NAME caelestia-integration COMMAND caelestia-integration-test)
 
@@ -120,7 +123,7 @@ target_link_libraries(theme-art-graphics-test PRIVATE raylib m)
 
 add_test(NAME download-helper COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/tests/download_helper_test.py")
 
-add_executable(awww-backend-test tests/awww_backend_test.cpp src/catalog.cpp)
+add_executable(awww-backend-test tests/awww_backend_test.cpp $<TARGET_OBJECTS:lab-catalog>)
 target_include_directories(awww-backend-test PRIVATE src vendor/engine/src/External/json/include)
 add_test(NAME awww-backend COMMAND awww-backend-test)
 add_test(NAME awww-lifecycle COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/tests/awww_lifecycle_integration.py" --app $<TARGET_FILE:wallpaper-lab>)
@@ -146,17 +149,17 @@ configure_file(assets/login_deploy.py login_deploy.py COPYONLY)
 configure_file(assets/login_session.py login_session.py COPYONLY)
 install(FILES assets/login_deploy.py assets/login_session.py DESTINATION . COMPONENT app)
 
-add_executable(login-auth-test tests/login_auth_test.cpp src/login_auth.cpp src/catalog.cpp)
+add_executable(login-auth-test tests/login_auth_test.cpp src/login_auth.cpp $<TARGET_OBJECTS:lab-catalog>)
 target_include_directories(login-auth-test PRIVATE src vendor/engine/src/External/json/include)
 target_link_libraries(login-auth-test PRIVATE PkgConfig::PANGO pthread)
 add_test(NAME login-auth COMMAND login-auth-test)
-add_executable(login-config-test tests/login_config_test.cpp src/login_config.cpp src/login_canvas.cpp src/preferences.cpp src/catalog.cpp src/i18n.cpp "${TRANSLATIONS_HEADER}")
+add_executable(login-config-test tests/login_config_test.cpp src/login_config.cpp src/login_canvas.cpp src/preferences.cpp $<TARGET_OBJECTS:lab-catalog> src/i18n.cpp "${TRANSLATIONS_HEADER}")
 target_include_directories(login-config-test PRIVATE src "${CMAKE_CURRENT_BINARY_DIR}/generated" vendor/engine/src/External/json/include)
 target_link_libraries(login-config-test PRIVATE PkgConfig::PANGO)
 add_test(NAME login-config COMMAND login-config-test)
 add_test(NAME login-deploy COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/tests/login_deploy_test.py")
 
-add_executable(astronaut-presets-test tests/astronaut_presets_test.cpp src/login_config.cpp src/login_canvas.cpp src/preferences.cpp src/catalog.cpp src/i18n.cpp "${TRANSLATIONS_HEADER}")
+add_executable(astronaut-presets-test tests/astronaut_presets_test.cpp src/login_config.cpp src/login_canvas.cpp src/preferences.cpp $<TARGET_OBJECTS:lab-catalog> src/i18n.cpp "${TRANSLATIONS_HEADER}")
 target_include_directories(astronaut-presets-test PRIVATE src "${CMAKE_CURRENT_BINARY_DIR}/generated" vendor/engine/src/External/json/include)
 target_compile_definitions(astronaut-presets-test PRIVATE WALLPAPER_LAB_SOURCE_ASSETS="${CMAKE_CURRENT_SOURCE_DIR}/assets")
 target_link_libraries(astronaut-presets-test PRIVATE PkgConfig::PANGO PkgConfig::FONTCONFIG)

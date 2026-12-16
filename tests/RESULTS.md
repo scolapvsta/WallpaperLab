@@ -8,9 +8,49 @@ outside Git under `local/` or isolated XDG directories.
 
 ## Current beta baseline
 
-The current version is **0.25.0-beta.1**. Earlier 1.x–2.x labels below identify
+The current version is **0.25.1-beta.1**. Earlier 1.x–2.x labels below identify
 historical development snapshots, not stable support guarantees. Current scope,
 known issues and release criteria are tracked in [beta status](../docs/STATUS.md).
+
+## Resource use and native login — 2026-12-16 (0.25.1-beta.1)
+
+- Reproduced the broken still in the editor without opening live preview. In
+  the old capture a 640×480 area occupied only part of a 1280×720 frame.
+  Checked three aspect ratios with color-coded corners and a video with a
+  black introduction. Checked temporary capture cleanup and child reaping.
+- Replayed eight affected projects in the editor. Seven produced visible
+  stills including all three videos. One scene with shader errors remained on
+  its labeled Workshop thumbnail. It did not cache a blank frame. Verified the
+  selected display and sidebar with a neutral placement in single-output mode.
+- The eight web transition cases collected 25 frames each. Orientation,
+  unplanned black frames, live color edits, persistence and reset were checked.
+  The original desktop renderer remained unchanged.
+- Passed all 24 CTest checks, including invalidation of replaced video metadata,
+  deferred and cached video sizes, protected preview files, installer integrity
+  and version consistency. The OpenGL state test passed 162 custom shader cases
+  and restored the color mask. Text cache stress produced zero differing pixels.
+- Verified 32 hidden popup captures across 20 palettes and all four layouts.
+  The stock web mute test missed its 0.005 unmuted RMS threshold with both the
+  previous and current runtime on this host (about 0.0024 each). An additional
+  diagnostic using 0.001 for the audible threshold measured zero in every muted
+  state, including after reload, and about 0.0024 on live unmute. The committed
+  audio test retains its original threshold.
+- An isolated Arch install and upgrade preserved the settings sentinel. The
+  default runtime used about 303 MiB on the test locale before optional Steam
+  support. The download still includes all Chromium languages for offline use.
+  Native scene and video preview passed and an unrelated process survived
+  the lifecycle test.
+- One paired read-only run with 137 entries and fresh application state
+  compared 0.25.0-beta.1 with this build. First library UI status took
+  2.31 s vs 0.53 s (0.47 s on a repeat). Login editor status took 0.42 s vs
+  0.46 s. Library RSS was 270 vs 253 MiB and editor RSS was 276 vs 228 MiB.
+  Library CPU time over four idle seconds fell from 15.5% to 8.5% of one
+  core. These are selector process samples from hidden windows after a
+  three-second settling period. They exclude renderer, GPU and helper memory.
+  First status measures UI availability, not completion of every thumbnail.
+- Tested on one Arch Linux x86_64 Hyprland display. No physical multi-monitor
+  check, boot-time display-manager change or actual PAM sign-in was performed.
+  Editor checks cover composition and capture, not every Workshop project.
 
 ## Consolidated beta — 2026-11-21 (0.25.0-beta.1)
 

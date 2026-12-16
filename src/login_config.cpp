@@ -104,9 +104,9 @@ std::string unsupportedReason(const Item& item){
     if(item.type=="web")return "Wallpaper Web: HTML e JavaScript non sono disponibili nel login nativo.";
     return supported(item)?std::string():"Tipo di progetto non supportato";
 }
-fs::path prepare(const json& document,const Item& item,const json& desktop,const std::vector<std::string>& outputs,const std::vector<Item>& library){
+fs::path prepare(const json& document,const Item& item,const json& desktop,const std::vector<std::string>& outputs,const std::vector<Item>& library,const fs::path& parent){
     auto d=validate(document);if(!supported(item))throw std::invalid_argument("Wallpaper is unsupported for native login");
-    auto dir=stateDir()/"login-screen"/("preview-"+std::to_string(getpid())+"-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));fs::create_directories(dir);
+    auto dir=(parent.empty()?stateDir()/"login-screen":parent)/("preview-"+std::to_string(getpid())+"-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));fs::create_directories(dir);
     try{
         auto project=item.source.is_null()?fs::path(item.path):materializeProject(item.path,item.source);
         auto manifest=readJson(project/"project.json");
@@ -137,7 +137,7 @@ fs::path prepare(const json& document,const Item& item,const json& desktop,const
                 auto source=sourceFor(d,output);auto found=std::find_if(library.begin(),library.end(),[&](const Item& candidate){return candidate.path==source;});
                 const Item* selected=source==item.path?&item:found==library.end()?nullptr:&*found;if(!selected||!supported(*selected))throw std::invalid_argument("Wallpaper is unsupported for native login");
                 auto child=d;child["source"]=source;auto image=imageProfile(d,output);child["mode"]="mirror";child["profiles"][source]=image;child.erase("prepared_wallpapers");
-                auto file=prepare(child,*selected,desktop,{output},{});auto record=readJson(file);d["prepared_wallpapers"][output]={{"source",source},{"project",record["project"]},{"assets",record["assets"]},{"profile_file",record["profile_file"]},{"image_profile",image},{"title",selected->title}};
+                auto file=prepare(child,*selected,desktop,{output},{},dir);auto record=readJson(file);d["prepared_wallpapers"][output]={{"source",source},{"project",record["project"]},{"assets",record["assets"]},{"profile_file",record["profile_file"]},{"image_profile",image},{"title",selected->title}};
                 if(selected->type=="scene")d["assets"]=record["assets"];
             }
         }

@@ -1,3 +1,4 @@
+#include <unordered_map>
 #include "preferences.hpp"
 #include "theme_catalog.h"
 #include <algorithm>
@@ -99,7 +100,12 @@ void changeCarousel(const std::string& path,int operation) {
 }
 std::vector<int> carouselItems(const json& list,const std::vector<Item>& items) {
     std::vector<int> indices;
-    for(auto& path:list)for(size_t i=0;i<items.size();++i)if(path==items[i].path){indices.push_back(i);break;}
+    std::unordered_map<std::string_view,int> lookup;
+    for(size_t i=0;i<items.size() && i<2048;++i)lookup.try_emplace(items[i].path,i);
+    for(const auto& path:list)if(path.is_string()){
+        auto found=lookup.find(path.get_ref<const std::string&>());
+        if(found!=lookup.end())indices.push_back(found->second);
+    }
     return indices;
 }
 int nextCarouselItem(const json& list,const std::vector<Item>& items,const std::string& current,int direction) {

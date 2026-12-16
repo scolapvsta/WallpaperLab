@@ -1,3 +1,5 @@
+#include "cache_budget.hpp"
+#include "video_scan.hpp"
 #include "catalog.hpp"
 #include <fstream>
 #include <iostream>
@@ -60,6 +62,41 @@ int main(){
         packed.resize(packed.size()-6);{std::ofstream file(root/"500/scene.pkg",std::ios::binary);file.write(packed.data(),packed.size());}
         auto truncated=scanProjects({root/"500"}).front();
         require(truncated.width==0&&truncated.reason.empty(),"optional malformed metadata rejected a project or read past package");
+        setenv("XDG_STATE_HOME",(root/"state").c_str(),1);
+        auto video=root/"video";
+        writeJson(video/"project.json",{{"type","video"},{"file","test.mp4"}});
+        auto file=video/"test.mp4";
+        std::ofstream(file)<<"invalid";
+        auto cache=stateDir()/"video-dimensions.json";
+        json stamp={fs::file_size(file),fs::last_write_time(file).time_since_epoch().count()};
+        writeJson(cache,{{file.string(),json::array({stamp,800,600})}});
+        auto cached=scanProjects({video},true).front();
+        require(cached.width==800 && cached.height==600,"Cached video size was ignored");
+        std::ofstream(file)<<"different invalid data";
+        require(scanProjects({video},true).front().width==0,"Stale media dimensions survived replacement");
+        auto tool=root/"ffprobe";
+        std::ofstream(tool)<<R"(#!/bin/sh
+echo '{"streams":[{"width":960,"height":540}]}'
+)";
+        fs::permissions(tool,fs::perms::owner_all);
+        setenv("PATH",root.c_str(),1);
+        VideoScan pending;
+        auto initial=scanForSelector({root},pending);
+        require(pending.valid(),"Cold scan did not defer video probing");
+        auto dimensions=pending.get();
+        require(dimensions.at(video.string())==std::make_pair(960,540),"Video metadata missing");
+        mergeVideoSizes(initial,dimensions);
+        for(auto& row:initial)if(row.path==video)
+            require(row.width==960&&row.height==540,"Deferred size not merged");
+        scanForSelector({root},pending);
+        require(!pending.valid(),"Warm scan probed unchanged videos");
+        auto previews=root/"cache";
+        fs::create_directories(previews);
+        for(auto name:{"old.image","visible.image","user.txt"})std::ofstream(previews/name)<<"fixture";
+        fs::create_symlink(previews/"user.txt",previews/"link.image");
+        trimPreviewCache(previews,1,[](const auto& file){return file.extension()==".image" && file.filename()!="visible.image";});
+        require(!fs::exists(previews/"old.image") && fs::exists(previews/"visible.image") &&
+                fs::exists(previews/"user.txt") && fs::is_symlink(previews/"link.image"),"Wrong cache eviction");
         fs::remove_all(root);std::cout<<"Catalog fixtures passed\n";return 0;
     }catch(const std::exception&e){fs::remove_all(root);std::cerr<<e.what()<<'\n';return 1;}
 }

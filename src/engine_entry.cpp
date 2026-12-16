@@ -12,6 +12,7 @@
 #include <sys/prctl.h>
 #include "login_runtime.hpp"
 #include "audio_policy.hpp"
+#include "WallpaperEngine/Render/Helpers/ProfileStamp.h"
 #include <chrono>
 #include "WallpaperEngine/Render/Helpers/SpanGeometry.h"
 #include "WallpaperEngine/Render/Helpers/WallpaperPlacement.h"
@@ -58,16 +59,22 @@ int engineMain(int argc,char**argv,const std::string& ready) {
         WallpaperEngine::Application::WallpaperApplication app(context);
         if(context.settings.general.onlyListProperties) return 0;
         std::signal(SIGTERM,stopHandler);std::signal(SIGINT,stopHandler);
-        lab::prepareDesktopSurface();
+        if(context.settings.render.mode==WallpaperEngine::Application::ApplicationContext::DESKTOP_BACKGROUND)lab::prepareDesktopSurface();
         app.setup();
         int frames=0;bool reportedReady=false;auto lastAudio=std::chrono::steady_clock::time_point{};
         auto lastOwner=std::chrono::steady_clock::time_point{};
+        WallpaperEngine::Render::Helpers::ProfileStamp audioStamp, profileStamp;
         auto audioSettings=std::filesystem::path(profileFile).parent_path()/"settings.json";
         while(context.state.general.keepRunning && !stopRequested && !wallpaper_lab_login_quit()) {
             auto now=std::chrono::steady_clock::now();
             if(now-lastOwner>=std::chrono::milliseconds(200)){lastOwner=now;if(!ownerAlive(owner))break;}
             if(!profileFile.empty()&&!project.empty()&&now-lastAudio>=std::chrono::milliseconds(100)){
-                lastAudio=now;if(auto enabled=lab::savedAudioEnabled(audioSettings,profileFile,project))context.state.audio.volume=context.settings.audio.enabled&&*enabled?100:0;
+                lastAudio=now;
+                bool changed=audioStamp.changed(audioSettings.c_str(),nullptr);
+                if(profileStamp.changed(profileFile.c_str(),nullptr)||changed){
+                    if(auto enabled=lab::savedAudioEnabled(audioSettings,profileFile,project))
+                        context.state.audio.volume=context.settings.audio.enabled&&*enabled?100:0;
+                }
             }
             app.render();
             if(++frames>=3 && !reportedReady && app.isReady() && context.state.general.keepRunning && !stopRequested && !ready.empty()) { std::ofstream f(ready);f<<getpid()<<'\n';reportedReady=true; }

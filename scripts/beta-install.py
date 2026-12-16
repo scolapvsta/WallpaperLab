@@ -28,7 +28,9 @@ def verify(z):
  if len(z.namelist())!=len(expected) or set(z.namelist())!=expected:raise RuntimeError('Archive has unexpected/missing entries.')
  for name,digest in m['files'].items():
   path=P(name)
-  if path.is_absolute() or '..'in path.parts or sha(z.read(name))!=digest:raise RuntimeError('Invalid payload: '+name)
+  if path.is_absolute() or '..'in path.parts:raise RuntimeError('Invalid payload: '+name)
+  with z.open(name) as stream:
+   if hashlib.file_digest(stream,'sha256').hexdigest()!=digest:raise RuntimeError('Invalid payload: '+name)
  return m
 
 def steam_runtime(stage,config):
@@ -86,6 +88,16 @@ def uninstall(base,launcher,data,yes):
  # Older release directories are backups and may still be used by open UI processes.
  receipt.unlink();print('Uninstalled menu/launcher. Settings and release backups kept in '+str(base))
 
+def cef_locales():
+ # These packs localize Chromium internals only. All application translations
+ # are embedded in the executable. Keep the CEF fallback on every machine.
+ selected={'en-US'}
+ for key in ('LC_ALL','LC_MESSAGES','LANG','LANGUAGE'):
+  for entry in os.environ.get(key,'').split(':'):
+   locale=entry.split('.')[0].split('@')[0].replace('_','-')
+   selected.update((locale,locale.split('-')[0]))
+ return {f'runtime/locales/{name}.pak' for name in selected}
+
 def install(z,m,args):
  home=P.home();data=P(os.environ.get('XDG_DATA_HOME',home/'.local/share')).resolve();base=data/'wallpaper-lab';launcher=home/'.local/bin/wallpaper-lab'
  base.mkdir(parents=True,exist_ok=True)
@@ -96,9 +108,13 @@ def install(z,m,args):
   deps=json.loads(z.read('arch-dependencies.json'));prerequisite_check(deps,install=not args.check,yes=args.yes)
   with tempfile.TemporaryDirectory(prefix='.beta-stage-',dir=base) as tmp:
    extracted=P(tmp)
+   selected=cef_locales()
    for name in m['files']:
     if not name.startswith('runtime/'):continue
-    dest=extracted/P(name).relative_to('runtime');dest.parent.mkdir(parents=True,exist_ok=True);dest.write_bytes(z.read(name))
+    if name.startswith('runtime/locales/') and name.endswith('.pak') and name not in selected and not getattr(args,'all_cef_locales',False):continue
+    dest=extracted/P(name).relative_to('runtime');dest.parent.mkdir(parents=True,exist_ok=True)
+    with z.open(name) as source,dest.open('wb') as target:
+     shutil.copyfileobj(source,target,length=1024*1024)
     if name=='runtime/wallpaper-lab':dest.chmod(0o755)
    if not args.skip_steam and not args.check:
     if ask('Prepare Steam Workshop support by downloading the separate Valve runtime?',args.yes):steam_runtime(extracted,json.loads(z.read('steam-runtime.json')))
@@ -172,6 +188,7 @@ def install(z,m,args):
 def main():
  parser=argparse.ArgumentParser(description='Wallpaper Lab — Arch Linux x86_64 installer')
  for flag,help_ in [('yes','Accept installer prompts (pacman may still request authentication/confirmation).'),('check','Verify payload, dependencies and CLI without installing.'),('no-launch','Do not open the UI after installation.'),('skip-steam','Do not download the optional Valve Workshop runtime.'),('uninstall','Remove launcher/menu; retain data and runtime backups.')]:parser.add_argument('--'+flag,action='store_true',help=help_)
+ parser.add_argument('--all-cef-locales',action='store_true',help='Install Chromium language packs for other locales too.')
  args=parser.parse_args(sys.argv[2:])
  if os.geteuid()==0:raise RuntimeError('Run as your desktop user, without sudo. Only dependency installation uses sudo.')
  with zipfile.ZipFile(sys.argv[1]) as z:

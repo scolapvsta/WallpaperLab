@@ -31,7 +31,9 @@ for n,palette in enumerate(ids):
   proc=pathlib.Path('/proc',str(child.pid));start=(proc/'stat').read_text().rsplit(')',1)[1].split()[19]
   try:
    deadline=time.monotonic()+15
-   while not(capture/'step-1-2.png').exists():
+   # A renderer may still be writing the PNG when the filename first appears.
+   frame=capture/'step-1-2.png'
+   while not frame.exists() or not frame.read_bytes().endswith(b'IEND\xaeB`\x82'):
     assert child.poll()is None,log.name
     assert time.monotonic()<deadline,('capture timeout',palette,layout)
     time.sleep(.05)

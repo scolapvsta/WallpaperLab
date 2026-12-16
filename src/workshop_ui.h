@@ -6,6 +6,7 @@ static bool wsStarted=false,wsAny=false,wsAuthorEditing=false,wsFiltersDirty=fal
 static char wsAuthor[256]="",librarySearch[256]="",workshopSearch[256]="";
 static TextEdit wsAuthorEdit;
 static float wsScroll=0,wsScrollDraw=0,wsDetailScroll=0,wsDetailDraw=0,wsFilterScroll=0,wsFilterDraw=0;
+static double wsVisible[200];
 static double wsTextureAttempt[200];static Texture2D wsTextures[200];static char wsTextureIDs[200][80],wsTexturePaths[200][4096];
 static Rectangle wsSearchButton,wsAuthorControl,wsDownloadButton,wsPrevButton,wsNextButton,wsResultCards[200],wsTagRows[96],wsLogicControl;
 static const char* wsTags[]={
@@ -73,6 +74,10 @@ static void WorkshopTick(void){
  int namesRevision=lab_ws_number(-1,"names_revision");if(namesRevision!=wsNamesRevision){wsNamesRevision=namesRevision;wsNamesChanged=GetTime();}if(wsNamesChanged>0&&GetTime()-wsNamesChanged>.5&&!lab_ws_number(-1,"busy")){wsNamesChanged=0;}
  int loaded=0;
  for(int i=0;i<200;i++){
+  if(page!=3 || (i!=wsSelected && (!wsVisible[i] || GetTime()-wsVisible[i]>.4))){
+   if(wsTextures[i].id){UnloadTexture(wsTextures[i]);wsTextures[i]=(Texture2D){0};wsTextureAttempt[i]=-10;}
+   continue;
+  }
   char id[80]="",path[4096]="";if(i<lab_ws_count()){snprintf(id,sizeof(id),"%s",lab_ws_text(i,"id"));snprintf(path,sizeof(path),"%s",lab_ws_text(i,"thumbnail"));}
   if(strcmp(id,wsTextureIDs[i])||strcmp(path,wsTexturePaths[i])){
    if(wsTextures[i].id)UnloadTexture(wsTextures[i]);wsTextures[i]=(Texture2D){0};
@@ -119,6 +124,7 @@ static void WorkshopGrid(Rectangle area){
  for(int i=0;i<count&&i<200;i++){
   int col=i%columns,row=i/columns;Rectangle card={area.x+16+col*(tile+gap),area.y+14+row*rowHeight-wsScrollDraw,tile,rowHeight-gap};wsResultCards[i]=card;
   if(card.y+card.height<viewport.y||card.y>viewport.y+viewport.height)continue;
+  wsVisible[i]=GetTime();
   bool hot=Hot(card,!busy);ThemePanel(card,.12f,10,i==wsSelected?controlHover:surface);Rectangle image={card.x+6,card.y+6,card.width-12,tile*.5625f-6};
   if(wsTextures[i].id)Cover(wsTextures[i],image,false);else{ThemePanel(image,.1f,8,control);Icon(UI_LIBRARY,(Vector2){image.x+image.width/2,image.y+image.height/2},muted,false);}
   TextLines(lab_ws_text(i,"title"),card.x+12,image.y+image.height+10,card.width-24,16,2,AppTheme.text);

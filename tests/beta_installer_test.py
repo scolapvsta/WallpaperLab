@@ -12,6 +12,10 @@ def archive(files,extra=None):
   if extra:z.writestr(*extra)
  data.seek(0);return zipfile.ZipFile(data)
 class InstallerTest(unittest.TestCase):
+ def test_chromium_languages(self):
+  with patch.dict(mod.os.environ,{'LANG':'it_IT.UTF-8','LANGUAGE':'de:pt_BR'},clear=True):
+   self.assertTrue({'runtime/locales/it.pak','runtime/locales/en-US.pak','runtime/locales/de.pak','runtime/locales/pt-BR.pak'}<=mod.cef_locales())
+   self.assertNotIn('runtime/locales/ja.pak',mod.cef_locales())
  def test_valid_manifest(self):
   with archive({'runtime/wallpaper-lab':b'fixture'})as z:self.assertEqual(mod.verify(z)['version'],'0.24.0')
  def test_tampered_payload_rejected(self):

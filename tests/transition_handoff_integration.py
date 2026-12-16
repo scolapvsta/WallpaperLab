@@ -17,10 +17,12 @@ try:
  (config/'settings.json').write_text(json.dumps({'workshop_path':str(steam),'mode':a.mode,'screen':0,'fps':60,'muted':True,'transition_type':0,'transition_duration':2000,'fullscreen_policy':0}));run(app,'--apply',paths[0]);time.sleep(.3);old=status();points=[(2,300),(4,500),(500,2),(1,700),(10,10)];visible=[(xy,pixel(*xy))for xy in points];point=next((xy for xy,c in visible if c[0]>90 and c[1]<70 and c[2]<70),None);assert point,('no exposed gutter',visible)
  run(app,'--ui-option','transition_type',a.effect);
  if a.slow_retire:
+  argv=(pathlib.Path('/proc')/str(old['pid'])/'cmdline').read_bytes().decode().split('\0')
+  transition_dir=pathlib.Path(argv[argv.index('--lab-feed-dir')+1])/'transitions'
   def stall_shutdown():
    deadline=time.monotonic()+12
    while not stop_writes.is_set()and time.monotonic()<deadline:
-    if job and (pathlib.Path('/proc')/str(job.pid)/'task'/str(job.pid)/'children').exists()and (pathlib.Path('/proc')/str(job.pid)/'task'/str(job.pid)/'children').read_text().strip()and list((out/'state/wallpaper-lab/transitions').glob('*/0.bin'))and same_old():
+    if job and (pathlib.Path('/proc')/str(job.pid)/'task'/str(job.pid)/'children').exists()and (pathlib.Path('/proc')/str(job.pid)/'task'/str(job.pid)/'children').read_text().strip()and list(transition_dir.glob('*/0.bin'))and same_old():
      os.killpg(old['pid'],signal.SIGSTOP);paused[0]=True;return
     time.sleep(.002)
   retirement=threading.Thread(target=stall_shutdown);retirement.start()

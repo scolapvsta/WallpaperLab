@@ -1,0 +1,180 @@
+diff --git a/src/WallpaperEngine/Render/Drivers/GLFWOpenGLDriver.cpp b/src/WallpaperEngine/Render/Drivers/GLFWOpenGLDriver.cpp
+--- a/src/WallpaperEngine/Render/Drivers/GLFWOpenGLDriver.cpp
++++ b/src/WallpaperEngine/Render/Drivers/GLFWOpenGLDriver.cpp
+@@ -28,7 +28,7 @@
+     }
+ 
+     // set some window hints (opengl version to be used)
+-    glfwWindowHint (GLFW_SAMPLES, 4);
++    glfwWindowHint (GLFW_SAMPLES, std::getenv ("WALLPAPER_LAB_HIDDEN_RENDER") ? 0 : 4);
+     glfwWindowHint (GLFW_CONTEXT_VERSION_MAJOR, 3);
+     glfwWindowHint (GLFW_CONTEXT_VERSION_MINOR, 3);
+     glfwWindowHint (GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+@@ -49,8 +49,12 @@
+     glfwWindowHint (GLFW_OPENGL_DEBUG_CONTEXT, GL_TRUE);
+ #endif /* DEBUG */
+ 
+-    // create window, size doesn't matter as long as we don't show it
+-    this->m_window = glfwCreateWindow (640, 480, windowTitle, nullptr, nullptr);
++    // A hidden Wayland surface may never receive a configure event. Allocate
++    // its actual backing buffer before EGL initialization, not after mapping.
++    const auto& geometry = context.settings.render.window.geometry;
++    const bool explicitSize = context.settings.render.mode == ApplicationContext::EXPLICIT_WINDOW;
++    this->m_window = glfwCreateWindow (explicitSize ? geometry.z : 640, explicitSize ? geometry.w : 480,
++                                       windowTitle, nullptr, nullptr);
+ 
+     if (this->m_window == nullptr) {
+ 	sLog.exception ("Cannot create window");
+diff --git a/src/WallpaperEngine/Render/Drivers/Output/GLFWWindowOutput.cpp b/src/WallpaperEngine/Render/Drivers/Output/GLFWWindowOutput.cpp
+--- a/src/WallpaperEngine/Render/Drivers/Output/GLFWWindowOutput.cpp
++++ b/src/WallpaperEngine/Render/Drivers/Output/GLFWWindowOutput.cpp
+@@ -34,7 +34,7 @@
+ }
+ 
+ void GLFWWindowOutput::repositionWindow () const {
+-    // reposition the window
++    if (std::getenv ("WALLPAPER_LAB_HIDDEN_RENDER")) return;
+     this->m_driver.resizeWindow (this->m_context.settings.render.window.geometry);
+ }
+ 
+diff --git a/src/WallpaperEngine/Render/Helpers/ProfileStamp.h b/src/WallpaperEngine/Render/Helpers/ProfileStamp.h
+new file mode 100644
+--- /dev/null
++++ b/src/WallpaperEngine/Render/Helpers/ProfileStamp.h
+@@ -0,0 +1,36 @@
++#pragma once
++#include <chrono>
++#include <filesystem>
++#include <sys/stat.h>
++
++namespace WallpaperEngine::Render::Helpers {
++// The controller publishes by rename. Also detect in-place edits, removal
++// and expiration of an unsaved drag, without opening absent files each frame.
++struct ProfileStamp {
++    struct File {
++        ino_t inode = 0;
++        off_t bytes = 0;
++        time_t seconds = 0;
++        long nanos = 0;
++        bool operator==(const File&) const = default;
++        static File inspect(const char* path) {
++            struct stat info {};
++            if (!path || stat(path, &info)) return {};
++            return {info.st_ino, info.st_size, info.st_mtim.tv_sec, info.st_mtim.tv_nsec};
++        }
++    };
++    File saved, draft;
++    bool initialized = false;
++    bool changed(const char* file, const char* live) {
++        File a = File::inspect(file), b = File::inspect(live);
++        using namespace std::chrono;
++        if (b.inode && system_clock::now().time_since_epoch() - seconds(b.seconds) - nanoseconds(b.nanos) >= seconds(2))
++            b = {};
++        if (initialized && saved == a && draft == b) return false;
++        initialized = true;
++        saved = a;
++        draft = b;
++        return true;
++    }
++};
++}
+diff --git a/src/WallpaperEngine/Render/Helpers/WallpaperPlacement.h b/src/WallpaperEngine/Render/Helpers/WallpaperPlacement.h
+--- a/src/WallpaperEngine/Render/Helpers/WallpaperPlacement.h
++++ b/src/WallpaperEngine/Render/Helpers/WallpaperPlacement.h
+@@ -1,5 +1,6 @@
+ #pragma once
+ #include "LoginOverlay.h"
++#include "ProfileStamp.h"
+ #include <chrono>
+ #include <algorithm>
+ #include <cmath>
+@@ -39,7 +40,9 @@
+     last = now;
+     const char *file = std::getenv ("WALLPAPER_LAB_PROFILE_FILE"), *project = std::getenv ("WALLPAPER_LAB_PROJECT"),
+ 	       *live = std::getenv ("WALLPAPER_LAB_LIVE_FILE");
+-    if (file && project) {
++    static ProfileStamp stamp;
++    if (!stamp.changed(file, live)) return value;
++    if (stamp.saved.inode && project) {
+ 	try {
+ 	    std::ifstream stream (file);
+ 	    if (stream) {
+@@ -51,7 +54,7 @@
+ 	    }
+ 	} catch (...) { }
+     }
+-    if (live && project) {
++    if (stamp.draft.inode && project) {
+ 	try {
+ 	    auto age = std::filesystem::file_time_type::clock::now () - std::filesystem::last_write_time (live);
+ 	    if (age < std::chrono::seconds (2)) {
+diff --git a/src/WallpaperEngine/Render/Helpers/ImageAdjustments.h b/src/WallpaperEngine/Render/Helpers/ImageAdjustments.h
+--- a/src/WallpaperEngine/Render/Helpers/ImageAdjustments.h
++++ b/src/WallpaperEngine/Render/Helpers/ImageAdjustments.h
+@@ -1,5 +1,6 @@
+ #pragma once
+ #include "LoginOverlay.h"
++#include "ProfileStamp.h"
+ #include <algorithm>
+ #include <cmath>
+ #include <glm/vec3.hpp>
+@@ -15,9 +16,11 @@
+  float p[13];if(labLoginActive()&&wallpaper_lab_login_image(p)){ImageTuning value;value.basic={p[3],p[4],p[5]};value.more={p[6]*.01745329252f,p[7],p[8],p[9]};value.geometry={p[10]*.01745329252f,p[11]>.5f?-1:1,p[12]>.5f?-1:1};return value;}
+  static ImageTuning result;static auto last=std::chrono::steady_clock::time_point{};auto now=std::chrono::steady_clock::now();if(now-last<std::chrono::milliseconds(40))return result;last=now;
+  auto file=std::getenv("WALLPAPER_LAB_PROFILE_FILE"),project=std::getenv("WALLPAPER_LAB_PROJECT"),live=std::getenv("WALLPAPER_LAB_LIVE_FILE");if(!project)return result;
++ static ProfileStamp stamp;
++ if (!stamp.changed(file, live)) return result;
+  auto read=[&](const nlohmann::json& j){auto bounded=[&](const char* key,float def,float lo,float hi){float value=j.value(key,def);return std::isfinite(value)?std::clamp(value,lo,hi):def;};result.basic={bounded("brightness",0,-1,1),bounded("contrast",1,0,2),bounded("saturation",1,0,2)};result.more={bounded("hue",0,-180,180)*.01745329252f,bounded("temperature",0,-1,1),bounded("gamma",1,.25,3),bounded("vignette",0,0,1)};result.geometry={bounded("rotation",0,-180,180)*.01745329252f,bounded("flip_x",0,0,1)>.5f?-1:1,bounded("flip_y",0,0,1)>.5f?-1:1};};
+- try{if(file){std::ifstream f(file);auto profiles=nlohmann::json::parse(f);read(profiles.value(project,nlohmann::json::object()).value("image",nlohmann::json::object()));}}catch(...){}
+- try{if(live&&std::filesystem::file_time_type::clock::now()-std::filesystem::last_write_time(live)<std::chrono::seconds(2)){std::ifstream f(live);auto j=nlohmann::json::parse(f);if(j.value("path",std::string())==project&&j.contains("image"))read(j["image"]);}}catch(...){}
++ try{if(stamp.saved.inode){std::ifstream f(file);auto profiles=nlohmann::json::parse(f);read(profiles.value(project,nlohmann::json::object()).value("image",nlohmann::json::object()));}}catch(...){}
++ try{if(stamp.draft.inode){std::ifstream f(live);auto j=nlohmann::json::parse(f);if(j.value("path",std::string())==project&&j.contains("image"))read(j["image"]);}}catch(...){}
+  return result;
+ }
+ }
+diff --git a/src/WallpaperEngine/Render/Helpers/LiveFeed.h b/src/WallpaperEngine/Render/Helpers/LiveFeed.h
+--- a/src/WallpaperEngine/Render/Helpers/LiveFeed.h
++++ b/src/WallpaperEngine/Render/Helpers/LiveFeed.h
+@@ -23,7 +23,7 @@
+ 	return false;
+     }
+     try {
+-        for(auto name:{"transition-request.json","request.json"}){auto request=std::filesystem::path(directory)/name;try{if(std::filesystem::file_time_type::clock::now()-std::filesystem::last_write_time(request)>std::chrono::seconds(2))continue;std::ifstream input(request);if(nlohmann::json::parse(input).value("path",std::string())==project){active=true;break;}}catch(...) {}}
++        for(auto name:{"transition-request.json","request.json"}){auto request=std::filesystem::path(directory)/name;try{std::error_code ec;auto stamp=std::filesystem::last_write_time(request,ec);if(ec||std::filesystem::file_time_type::clock::now()-stamp>std::chrono::seconds(2))continue;std::ifstream input(request);if(nlohmann::json::parse(input).value("path",std::string())==project){active=true;break;}}catch(...) {}}
+     } catch (...) { }
+     return active;
+ }
+@@ -37,7 +37,7 @@
+     auto now=std::chrono::steady_clock::now();
+     try{
+         std::filesystem::path root(directory);nlohmann::json j;bool snapshot=false;
+-        for(auto name:{"transition-request.json","request.json"}){try{auto request=root/name;if(std::filesystem::file_time_type::clock::now()-std::filesystem::last_write_time(request)>std::chrono::seconds(2))continue;std::ifstream input(request);auto candidate=nlohmann::json::parse(input);if(candidate.value("path",std::string())==project&&candidate.value("output",std::string())==output){j=std::move(candidate);snapshot=std::string(name)=="transition-request.json";break;}}catch(...) {}}
++        for(auto name:{"transition-request.json","request.json"}){try{auto request=root/name;std::error_code ec;auto stamp=std::filesystem::last_write_time(request,ec);if(ec||std::filesystem::file_time_type::clock::now()-stamp>std::chrono::seconds(2))continue;std::ifstream input(request);auto candidate=nlohmann::json::parse(input);if(candidate.value("path",std::string())==project&&candidate.value("output",std::string())==output){j=std::move(candidate);snapshot=std::string(name)=="transition-request.json";break;}}catch(...) {}}
+         if(j.is_null())return;
+         if(!snapshot&&now-last<std::chrono::milliseconds(83))return;
+         std::string safeOutput=output;for(char& c:safeOutput)if(!std::isalnum((unsigned char)c)&&c!='-'&&c!='_')c='_';
+diff --git a/src/WallpaperEngine/Render/Helpers/Transition.h b/src/WallpaperEngine/Render/Helpers/Transition.h
+--- a/src/WallpaperEngine/Render/Helpers/Transition.h
++++ b/src/WallpaperEngine/Render/Helpers/Transition.h
+@@ -41,5 +41,21 @@
+   int stage=t<=0?1:t>=1?4:t>=.45f?2:0;
+   if(stage&&!(s.sampleFlags&stage)){s.sampleFlags|=stage;unsigned char rgba[4]={};glBindFramebuffer(GL_READ_FRAMEBUFFER,restore.draw);glReadPixels(vp.x+vp.z/2,vp.y+vp.w/2,1,1,GL_RGBA,GL_UNSIGNED_BYTE,rgba);std::ofstream(trace,std::ios::app)<<nlohmann::json({{"frames",s.frames},{"max_gap_ms",s.maxGapMs},{"elapsed_ms",s.start==std::chrono::steady_clock::time_point{}?0.f:std::chrono::duration<float,std::milli>(now-s.start).count()},{"output",output},{"progress",std::clamp(t,0.f,1.f)},{"rgba",{rgba[0],rgba[1],rgba[2],rgba[3]}},{"old_rgb",{s.sampleOld.x,s.sampleOld.y,s.sampleOld.z}}}).dump()<<"\n";}
+  }
++ // Release full-size transition storage after its last draw. Keep the GL
++ // handles so subsequent live color edits can use the same shader and FBO.
++ if(s.finished && s.snapshot){
++  glActiveTexture(GL_TEXTURE0);
++  glBindTexture(GL_TEXTURE_2D,s.old);
++  const unsigned char black[3]={};
++  glPixelStorei(GL_UNPACK_ALIGNMENT,1);
++  glTexImage2D(GL_TEXTURE_2D,0,GL_RGB8,1,1,0,GL_RGB,GL_UNSIGNED_BYTE,black);
++  s.snapshot=false;
++  if(neutral){
++   glActiveTexture(GL_TEXTURE1);
++   glBindTexture(GL_TEXTURE_2D,s.current);
++   glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,1,1,0,GL_RGBA,GL_UNSIGNED_BYTE,nullptr);
++   s.w=s.h=0;
++  }
++ }
+ }
+ }

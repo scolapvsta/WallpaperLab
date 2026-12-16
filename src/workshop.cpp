@@ -1,3 +1,4 @@
+#include "cache_budget.hpp"
 #include "workshop.hpp"
 #include "steam_abi.hpp"
 #include <curl/curl.h>
@@ -161,6 +162,13 @@ void query(const json& q){
    }
    for(auto& request:requests)request.get();
   }
+  std::set<std::string> current;
+  for(const auto& r:rows)current.insert(r["id"].get<std::string>()+"-"+std::to_string(r["updated"].get<uint32_t>())+".image");
+  trimPreviewCache(stateDir()/"workshop-cache",32*1024*1024,[&](const auto& file){
+      static const std::regex preview("[0-9]+-[0-9]+[.]image");
+      auto name=file.filename().string();
+      return !current.contains(name)&&std::regex_match(name,preview);
+  });
  }catch(...){if(handle!=~0ull)UGC(ReleaseQueryUGCRequest,bool,uint64_t)(ugc,handle);throw;}
 }
 void requestDownload(const std::string& id,std::set<uint64_t>& visited,int depth=0){

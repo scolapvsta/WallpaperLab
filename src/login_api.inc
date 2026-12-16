@@ -16,7 +16,7 @@ int lab_login_move(int widget,float x,float y){return guarded([&]{ensureLogin();
 int lab_login_supported(int i){return i>=0&&i<int(items.size())&&login::supported(items[i]);}
 int lab_login_select(int i){return guarded([&]{ensureLogin();if(!lab_login_supported(i))throw std::invalid_argument("Wallpaper is unsupported for native login");if(loginDocument.value("mode",std::string())=="single")loginDocument["wallpapers"][loginDocument["output"].get<std::string>()]=items[i].path;else loginDocument["source"]=items[i].path;loginChangedNow();});}
 int lab_login_output_selected(int output){ensureLogin();if(output<0||output>=int(monitors.size()))return -1;auto source=login::sourceFor(loginDocument,monitors[output]);for(size_t i=0;i<items.size();i++)if(items[i].path==source)return i;return -1;}
-int lab_login_display_rect(int i,float* x,float* y,float* w,float* h){auto canvas=displayCanvas(displayData,settings);if(i<0||i>=int(canvas.rects.size()))return 0;auto& r=canvas.rects[i];*x=r.x;*y=r.y;*w=r.w;*h=r.h;return 1;}
+int lab_login_display_rect(int i,float* x,float* y,float* w,float* h){auto canvas=loginDocument.value("mode",std::string())=="span"&&displayData.size()>1?displayCanvas(displayData,settings):automaticCanvas(displayData,"pixels");if(i<0||i>=int(canvas.rects.size()))return 0;auto& r=canvas.rects[i];*x=r.x;*y=r.y;*w=r.w;*h=r.h;return 1;}
 int lab_login_display_pixels(int i,float* w,float* h){if(i<0||i>=int(monitors.size()))return 0;for(const auto& display:displayData)if(display.name==monitors[i]){*w=display.width;*h=display.height;return *w>0&&*h>0;}return 0;}
 float lab_login_number(const char* path){try{ensureLogin();auto v=loginDocument.at(json::json_pointer(path));return v.is_boolean()?float(v.get<bool>()):v.get<float>();}catch(...){return 0;}}
 const char* lab_login_text(const char* path){static std::string value;try{ensureLogin();value=loginDocument.at(json::json_pointer(path)).get<std::string>();}catch(...){value.clear();}return value.c_str();}
@@ -48,15 +48,29 @@ int lab_login_copy_library(){return guarded([&]{ensureLogin();int selected=lab_l
     auto next=login::copyLibrarySettings(loginDocument,items[selected],latest);writeJson(stateDir()/"backups"/("login-library-copy-"+std::to_string(std::chrono::system_clock::now().time_since_epoch().count()))/"login-screen.json",loginDocument);
     loginDocument=next;loginChangedNow();login::save(loginDocument);loginDirty=false;loginNotice="Impostazioni copiate dalla libreria.";
 });}
-float lab_login_image(const char* key){ensureLogin();return login::imageProfile(loginDocument).at(key);}
-int lab_login_image_set(const char* key,float value){return guarded([&]{ensureLogin();auto next=loginDocument;if(next.value("mode",std::string())=="single")next["output_profiles"][next["output"].get<std::string>()][login::sourceFor(next)][key]=value;else next["profiles"][login::sourceFor(next)][key]=value;loginDocument=login::validate(next);loginChangedNow();});}
+static const json& cachedLoginImage(int index=-1){
+    static unsigned revision=0;
+    static std::map<int,json> images;
+    ensureLogin();
+    if(revision!=loginRevision){images.clear();revision=loginRevision;}
+    auto& image=images[index];
+    if(image.is_null())image=login::imageProfile(loginDocument,index<0?std::string():monitors.at(index));
+    return image;
+}
+float lab_login_image(const char* key){return cachedLoginImage().at(key);}
+int lab_login_image_set(const char* key,float value){return guarded([&]{ensureLogin();if(lab_login_image(key)==value)return;auto next=loginDocument;if(next.value("mode",std::string())=="single")next["output_profiles"][next["output"].get<std::string>()][login::sourceFor(next)][key]=value;else next["profiles"][login::sourceFor(next)][key]=value;loginDocument=login::validate(next);loginChangedNow();});}
 const unsigned char* lab_login_pixels(int preset,int width,int height){
     static login::Pixels pixels;try{ensureLogin();auto d=loginDocument;login::CanvasState display;int item=lab_login_selected();if(item>=0)display.title=items[item].title;display.preview=false;display.focus=-1;display.username="User";pixels=login::draw(d,width,height,display,std::time(nullptr));return pixels.rgba.data();}catch(...){return nullptr;}
 }
+// Jobs may fail after spawning, or finish while the selector is closing.
+struct LoginScratch {
+    fs::path dir;
+    ~LoginScratch(){if(!dir.empty()){std::error_code ec;fs::remove_all(dir,ec);}}
+};
 static std::future<json> loginStillJob;
 static std::set<std::string> loginStillFailed;
 static std::string loginStillStatus;
-float lab_login_output_image(int output,const char* key){ensureLogin();if(output<0||output>=int(monitors.size()))return 0;return login::imageProfile(loginDocument,monitors[output]).at(key);}
+float lab_login_output_image(int output,const char* key){ensureLogin();if(output<0||output>=int(monitors.size()))return 0;return cachedLoginImage(output).at(key);}
 const char* lab_login_still_notice(){return lab_tr(loginStillStatus.c_str());}
 static void pollLoginStill(){
  if(!loginStillJob.valid()||loginStillJob.wait_for(std::chrono::seconds(0))!=std::future_status::ready)return;
@@ -64,31 +78,68 @@ static void pollLoginStill(){
 }
 const char* lab_login_still(int index){
  static std::string path;pollLoginStill();path.clear();if(index<0||index>=int(items.size())||!login::supported(items[index]))return path.c_str();
- const auto item=items[index];auto profiles=login::projectProfile(loginDocument,item.path,placements).value("properties",json::object());
- auto variants=loginDocument.value("variants",json::object());auto key=std::to_string(std::hash<std::string>{}(item.path+profiles.dump()+variants.value(item.path,json::object()).dump()));auto destination=stateDir()/"login-screen/stills"/(key+".png");
+ const auto& item=items[index];
+ if(item.type=="video" && !item.width && startupVideos.valid())return path.c_str();
+ auto profiles=login::projectProfile(loginDocument,item.path,placements).value("properties",json::object());
+ const auto& variants=loginDocument.at("variants");
+ // Invalidate stills captured against the legacy 640x480 backing surface.
+ auto key="v2-"+std::to_string(std::hash<std::string>{}(item.path+profiles.dump()+variants.value(item.path,json::object()).dump()+std::to_string(item.width)+"x"+std::to_string(item.height)));auto destination=stateDir()/"login-screen/stills"/(key+".png");
  if(fs::is_regular_file(destination)){path=destination.string();return path.c_str();}
  if(loginStillJob.valid()||loginStillFailed.contains(key))return path.c_str();
  auto desktop=settings;auto config=login::defaults();config["source"]=item.path;config["mode"]="mirror";config["variants"]=variants;config["project_profiles"]=loginDocument["project_profiles"];
  loginStillStatus="Attendi la fine del caricamento";
  loginStillJob=std::async(std::launch::async,[item,desktop,config,key,destination]{
-  json process;fs::path dir;
+  json process;LoginScratch scratch;auto& dir=scratch.dir;
   try{
-   auto file=login::prepare(config,item,desktop,{"default"});dir=file.parent_path();auto d=readJson(file);d["owner"]={{"pid",getpid()},{"start",startTime(getpid())},{"exe",executable()}};
-   auto args=login::renderArguments(d,true);args.insert(args.begin()+1,"--render");
+   auto file=login::prepare(config,item,desktop,{"default"});dir=file.parent_path();
+   // Keep imported media on the library filesystem for hard linking.
+   // Only the transient framebuffer needs the runtime directory.
+   LoginScratch frames{feedDir()/"login-captures"/dir.filename()};
+   fs::create_directories(frames.dir);
+   auto d=readJson(file);d["owner"]={{"pid",getpid()},{"start",startTime(getpid())},{"exe",executable()}};
+   d["fps"]=30;auto args=login::renderArguments(d,true);args.insert(args.begin()+1,"--render");
    int width=item.width>0?item.width:1920,height=item.height>0?item.height:1080;double factor=std::min({1.,1280./width,720./height});width=std::max(32,int(width*factor));height=std::max(32,int(height*factor));
    auto geometry=std::find(args.begin(),args.end(),"--window");*(geometry+1)="0x0x"+std::to_string(width)+"x"+std::to_string(height);
-   args.insert(args.end(),{"--lab-hidden","--lab-feed-dir",dir.string()});std::vector<char*> av;for(auto& arg:args)av.push_back(arg.data());av.push_back(nullptr);
+   args.insert(args.end(),{"--lab-hidden","--lab-feed-dir",frames.dir.string()});std::vector<char*> av;for(auto& arg:args)av.push_back(arg.data());av.push_back(nullptr);
    posix_spawnattr_t attr;posix_spawnattr_init(&attr);posix_spawnattr_setflags(&attr,POSIX_SPAWN_SETPGROUP);posix_spawnattr_setpgroup(&attr,0);posix_spawn_file_actions_t actions;posix_spawn_file_actions_init(&actions);posix_spawn_file_actions_addopen(&actions,STDOUT_FILENO,(dir/"still.log").c_str(),O_CREAT|O_WRONLY|O_TRUNC,0600);posix_spawn_file_actions_adddup2(&actions,STDOUT_FILENO,STDERR_FILENO);
    pid_t pid=-1;int error=posix_spawn(&pid,args[0].c_str(),&actions,&attr,av.data(),environ);posix_spawn_file_actions_destroy(&actions);posix_spawnattr_destroy(&attr);if(error)throw std::runtime_error("Cannot start native login preview");process={{"pid",pid},{"start",startTime(pid)}};
    auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(15);bool captured=false;
+   auto requestAt=std::chrono::steady_clock::time_point{};
    while(std::chrono::steady_clock::now()<deadline&&owned(process)){
-    writeJson(dir/"request.json",{{"path",item.path},{"output","default"},{"transition",true}});
-    std::ifstream input(dir/"frame-default.bin",std::ios::binary);uint32_t header[5]{};input.read(reinterpret_cast<char*>(header),sizeof(header));
-    if(input&&header[0]==0x574c4631&&header[1]==uint32_t(pid)&&header[2]>0&&header[2]<=1280&&header[3]>0&&header[3]<=720&&header[4]>=4){
-     std::vector<char> pixels(size_t(header[2])*header[3]*3);input.read(pixels.data(),pixels.size());if(input){fs::create_directories(destination.parent_path());auto temp=destination;temp+=".tmp";std::vector<unsigned char> rgba(size_t(header[2])*header[3]*4);for(size_t n=0;n<pixels.size()/3;n++){rgba[n*4]=pixels[n*3+2];rgba[n*4+1]=pixels[n*3+1];rgba[n*4+2]=pixels[n*3];rgba[n*4+3]=255;}auto surface=cairo_image_surface_create_for_data(rgba.data(),CAIRO_FORMAT_ARGB32,header[2],header[3],header[2]*4);auto status=cairo_surface_write_to_png(surface,temp.c_str());cairo_surface_destroy(surface);if(status!=CAIRO_STATUS_SUCCESS)throw std::runtime_error("Native login preview failed; see renderer.log");fs::rename(temp,destination);captured=true;break;}}
+    auto now=std::chrono::steady_clock::now();
+    if(now-requestAt>=std::chrono::seconds(1)){
+        writeJson(frames.dir/"request.json",{{"path",item.path},{"output","default"},{"transition",true}});
+        requestAt=now;
+    }
+    std::ifstream input(frames.dir/"frame-default.bin",std::ios::binary);uint32_t header[5]{};input.read(reinterpret_cast<char*>(header),sizeof(header));
+    if(input&&header[0]==0x574c4631&&header[1]==uint32_t(pid)&&header[2]==uint32_t(width)&&header[3]==uint32_t(height)&&header[4]>=4){
+     std::vector<unsigned char> pixels(size_t(width)*height*3);
+     input.read(reinterpret_cast<char*>(pixels.data()),pixels.size());
+     // Decoder startup and scene fades can yield several all-black frames.
+     // Keep the Workshop fallback instead of caching an empty surface.
+     if(input && std::any_of(pixels.begin(),pixels.end(),[](auto channel){return channel>8;})){
+         fs::create_directories(destination.parent_path());
+         auto temp=destination;temp+=".tmp";
+         std::vector<unsigned char> rgba(size_t(width)*height*4);
+         for(size_t n=0;n<pixels.size()/3;n++){
+             rgba[n*4]=pixels[n*3+2];rgba[n*4+1]=pixels[n*3+1];
+             rgba[n*4+2]=pixels[n*3];rgba[n*4+3]=255;
+         }
+         auto surface=cairo_image_surface_create_for_data(rgba.data(),CAIRO_FORMAT_ARGB32,width,height,width*4);
+         auto status=cairo_surface_write_to_png(surface,temp.c_str());
+         cairo_surface_destroy(surface);
+         if(status!=CAIRO_STATUS_SUCCESS)throw std::runtime_error("Native login preview failed; see renderer.log");
+         fs::rename(temp,destination);
+         captured=true;break;
+     }
+    }
     std::this_thread::sleep_for(std::chrono::milliseconds(80));
    }
-   stop(process);return json{{"key",key},{"ok",captured}};
+   stop(process);
+   if(captured)trimPreviewCache(destination.parent_path(),24*1024*1024,[&](const auto& file){
+       return file!=destination && file.extension()==".png" && file.filename().string().starts_with("v2-");
+   });
+   return json{{"key",key},{"ok",captured}};
   }catch(...){stop(process);return json{{"key",key},{"ok",false}};}
  });return path.c_str();
 }
@@ -104,7 +155,7 @@ int lab_login_preview(int windowed){
     auto config=loginDocument;auto item=items[selected];auto desktop=settings;auto outputs=monitors;auto catalog=items;
     loginNotice="Attendi la fine del caricamento";
     loginJob=std::async(std::launch::async,[config,item,desktop,outputs,catalog,windowed]{
-        auto file=login::prepare(config,item,desktop,outputs,catalog),dir=file.parent_path();auto d=readJson(file);d["owner"]={{"pid",getpid()},{"start",startTime(getpid())},{"exe",executable()}};writeJson(file,d);
+        auto file=login::prepare(config,item,desktop,outputs,catalog),dir=file.parent_path();LoginScratch scratch{dir};auto d=readJson(file);d["owner"]={{"pid",getpid()},{"start",startTime(getpid())},{"exe",executable()}};writeJson(file,d);
         auto ready=dir/"ready";std::vector<std::string> args={executable(),"--login-preview",file.string(),windowed?"--window":"--outputs",ready.string()};std::vector<char*> av;for(auto& a:args)av.push_back(a.data());av.push_back(nullptr);
         posix_spawnattr_t attr;posix_spawnattr_init(&attr);posix_spawnattr_setflags(&attr,POSIX_SPAWN_SETPGROUP);posix_spawnattr_setpgroup(&attr,0);
         posix_spawn_file_actions_t actions;posix_spawn_file_actions_init(&actions);posix_spawn_file_actions_addopen(&actions,STDOUT_FILENO,(dir/"renderer.log").c_str(),O_CREAT|O_WRONLY|O_TRUNC,0600);posix_spawn_file_actions_adddup2(&actions,STDOUT_FILENO,STDERR_FILENO);
@@ -112,7 +163,7 @@ int lab_login_preview(int windowed){
         if(error)throw std::runtime_error("Cannot start native login preview");json process={{"pid",pid},{"start",startTime(pid)}};
         try{
             auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(25);while(std::chrono::steady_clock::now()<deadline&&owned(process)&&!fs::exists(ready))std::this_thread::sleep_for(std::chrono::milliseconds(40));
-            if(!fs::exists(ready)||!owned(process))throw std::runtime_error("Native login preview failed; see renderer.log");return json{{"preview",process},{"directory",dir.string()}};
+            if(!fs::exists(ready)||!owned(process))throw std::runtime_error("Native login preview failed; see renderer.log");scratch.dir.clear();return json{{"preview",process},{"directory",dir.string()}};
         }catch(...){stop(process);int status;waitpid(pid,&status,WNOHANG);throw;}
     });return 1;
 }
@@ -120,7 +171,7 @@ int lab_login_publish(){
     if(getenv("WALLPAPER_LAB_UI_READ_ONLY"))return 0;
     if(loginJob.valid())return 0;int selected=lab_login_selected();if(selected<0||!lab_login_save())return 0;
     auto config=loginDocument;auto item=items[selected];auto desktop=settings;auto outputs=monitors;auto catalog=items;loginNotice="Attendi la fine del caricamento";
-    loginJob=std::async(std::launch::async,[config,item,desktop,outputs,catalog]{auto file=login::prepare(config,item,desktop,outputs,catalog);auto helper=fs::read_symlink("/proc/self/exe").parent_path()/"login_deploy.py";
+    loginJob=std::async(std::launch::async,[config,item,desktop,outputs,catalog]{auto file=login::prepare(config,item,desktop,outputs,catalog);LoginScratch scratch{file.parent_path()};auto helper=fs::read_symlink("/proc/self/exe").parent_path()/"login_deploy.py";
         auto invoke=[&](std::vector<std::string> args){auto response=capture(args);if(response.empty())throw std::runtime_error("Native login publication failed");auto result=json::parse(response.front());if(!result.value("ok",false))throw std::runtime_error(result.value("error",std::string("Native login publication failed")));return result;};
         auto prepared=invoke({"python3",helper.string(),"prepare",file.string()});writeJson(stateDir()/"login-screen/publication.json",prepared);
         auto result=invoke({"pkexec","/usr/bin/python3",helper.string(),"install",prepared.at("package")});result["draft"]=config;return result;});return 1;

@@ -19,11 +19,43 @@ static const char* loginImageKeys[]={"brightness","contrast","saturation","tempe
 typedef struct {Texture2D texture;unsigned revision;int width,height;long minute;} LoginOverlay;
 static LoginOverlay loginOverlay[40];
 static Texture2D loginStillTextures[2048];static char loginStillPaths[2048][512];
-static void LoginShutdown(void){for(int i=0;i<40;i++)if(loginOverlay[i].texture.id)UnloadTexture(loginOverlay[i].texture);if(loginImageShader.id)UnloadShader(loginImageShader);for(int i=0;i<2048;i++)if(loginStillTextures[i].id)UnloadTexture(loginStillTextures[i]);}
+static unsigned loginSeen[2048];
+static void LoginReleaseStill(int i){
+    if(loginStillTextures[i].id)UnloadTexture(loginStillTextures[i]);
+    loginStillTextures[i]=(Texture2D){0};
+    loginStillPaths[i][0]=0;
+}
+static void LoginClearTextures(void){
+    for(int i=0;i<2048;i++)LoginReleaseStill(i);
+    for(int i=0;i<40;i++){
+        if(loginOverlay[i].texture.id)UnloadTexture(loginOverlay[i].texture);
+        loginOverlay[i]=(LoginOverlay){0};
+    }
+}
+static void LoginShutdown(void){LoginClearTextures();if(loginImageShader.id)UnloadShader(loginImageShader);}
+static void LoginTrimTextures(void){
+    for(int i=0;i<wallpaper_count;i++)
+        if(loginStillTextures[i].id && thumbFrame-loginSeen[i]>1)LoginReleaseStill(i);
+}
 static Texture2D LoginWallpaperTexture(int selected){
- if(selected<0||selected>=wallpaper_count)return (Texture2D){0};const char* path=lab_login_still(selected);
- if(path&&*path&&strcmp(loginStillPaths[selected],path)){Image image=LoadImage(path);if(image.data){if(loginStillTextures[selected].id)UnloadTexture(loginStillTextures[selected]);loginStillTextures[selected]=LoadTextureFromImage(image);UnloadImage(image);SetTextureFilter(loginStillTextures[selected],TEXTURE_FILTER_BILINEAR);snprintf(loginStillPaths[selected],512,"%s",path);}}
- if(loginStillTextures[selected].id)return loginStillTextures[selected];return atomic_load(&wallpapers[selected].loaded)?wallpapers[selected].texture:(Texture2D){0};
+    if(selected<0||selected>=wallpaper_count)return (Texture2D){0};
+    if(loginSeen[selected]!=thumbFrame){
+        loginSeen[selected]=thumbFrame;
+        const char* path=lab_login_still(selected);
+        if(strcmp(loginStillPaths[selected],path)){
+            LoginReleaseStill(selected);
+            if(*path){
+                Texture2D still=LoadTexture(path);
+                if(still.id){
+                    SetTextureFilter(still,TEXTURE_FILTER_BILINEAR);
+                    loginStillTextures[selected]=still;
+                    snprintf(loginStillPaths[selected],512,"%s",path);
+                }
+            }
+        }
+    }
+    if(loginStillTextures[selected].id)return loginStillTextures[selected];
+    return ThumbnailReady(selected)?wallpapers[selected].texture:(Texture2D){0};
 }
 static const char* LoginWidgetPath(int i,const char* key){static char path[96];const char* names[]={"clock","date","login"};snprintf(path,sizeof(path),"/widgets/%s/%s",names[i],key);return path;}
 static float loginBackdropBlur=0;
@@ -40,7 +72,7 @@ static void LoginEditedPreview(Texture2D texture,Rectangle r,const float* values
 static void LoginOverlayDraw(Rectangle r,int preset,int slot){
  LoginOverlay* cache=&loginOverlay[slot];unsigned rev=(preset<0?lab_login_revision():0)^((lab_option("language")+1)*2654435761u);int width=fmaxf(1,fminf(1280,r.width*1.5f)),height=fmaxf(1,width*r.height/r.width);if(height>1440){width=1440*r.width/r.height;height=1440;}long minute=time(NULL)/(lab_login_number("/widgets/clock/seconds")?1:60);
  if(!cache->texture.id||cache->revision!=rev||cache->width!=width||cache->height!=height||cache->minute!=minute){
-  const unsigned char* pixels=lab_login_pixels(preset,width,height);if(pixels){Image image={(void*)pixels,width,height,1,PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};if(cache->texture.id)UnloadTexture(cache->texture);cache->texture=LoadTextureFromImage(image);SetTextureFilter(cache->texture,TEXTURE_FILTER_BILINEAR);cache->revision=rev;cache->width=width;cache->height=height;cache->minute=minute;}
+  const unsigned char* pixels=lab_login_pixels(preset,width,height);if(pixels){Image image={(void*)pixels,width,height,1,PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};if(cache->texture.id&&cache->width==width&&cache->height==height)UpdateTexture(cache->texture,pixels);else{if(cache->texture.id)UnloadTexture(cache->texture);cache->texture=LoadTextureFromImage(image);SetTextureFilter(cache->texture,TEXTURE_FILTER_BILINEAR);}cache->revision=rev;cache->width=width;cache->height=height;cache->minute=minute;}
  }
  if(cache->texture.id){rlDrawRenderBatchActive();BeginBlendMode(BLEND_ALPHA_PREMULTIPLY);DrawTexturePro(cache->texture,(Rectangle){0,0,width,height},r,(Vector2){0},0,WHITE);EndBlendMode();BeginBlendMode(BLEND_CUSTOM_SEPARATE);}
 }
@@ -56,12 +88,12 @@ static Rectangle LoginCanvas(Rectangle area,bool edit){
  DrawRectangleRec(canvas,BLACK);if(span)LoginEditedPreview(wallpaper,canvas,image);memset(loginWidgetRects,0,sizeof(loginWidgetRects));
  for(int n=0;n<count;n++){
   Rectangle screen={canvas.x+(x[n]-left)*scale,canvas.y+(y[n]-top)*scale,w[n]*scale,h[n]*scale};
-  if(!span){if(single){int target=lab_login_output_selected(n);Texture2D texture=LoginWallpaperTexture(target);float values[14];for(int k=0;k<14;k++)values[k]=lab_login_output_image(n,loginImageKeys[k]);LoginEditedPreview(texture,screen,values);}else LoginEditedPreview(wallpaper,screen,image);}
+  if(!span){if(single&&lab_monitor_count()){int target=lab_login_output_selected(n);Texture2D texture=LoginWallpaperTexture(target);float values[14];for(int k=0;k<14;k++)values[k]=lab_login_output_image(n,loginImageKeys[k]);LoginEditedPreview(texture,screen,values);}else LoginEditedPreview(wallpaper,screen,image);}
   if(LoginUiOn(n)){
    if(!strcmp(lab_login_text("/widgets/login/layout"),"astronaut")&&lab_login_number("/widgets/login/astronaut/blur")>0){
     Rectangle form={screen.x+screen.width*lab_login_number("/widgets/login/x"),screen.y+screen.height*lab_login_number("/widgets/login/y"),screen.width*lab_login_number("/widgets/login/width"),screen.height*lab_login_number("/widgets/login/height")};
     BeginScissorMode(form.x,form.y,ceilf(form.width),ceilf(form.height));loginBackdropBlur=lab_login_number("/widgets/login/astronaut/blur")*fminf(screen.width/1920,screen.height/1080);
-    if(span)LoginEditedPreview(wallpaper,canvas,image);else if(single){float values[14];for(int k=0;k<14;k++)values[k]=lab_login_output_image(n,loginImageKeys[k]);LoginEditedPreview(LoginWallpaperTexture(lab_login_output_selected(n)),screen,values);}else LoginEditedPreview(wallpaper,screen,image);
+    if(span)LoginEditedPreview(wallpaper,canvas,image);else if(single&&lab_monitor_count()){float values[14];for(int k=0;k<14;k++)values[k]=lab_login_output_image(n,loginImageKeys[k]);LoginEditedPreview(LoginWallpaperTexture(lab_login_output_selected(n)),screen,values);}else LoginEditedPreview(wallpaper,screen,image);
     loginBackdropBlur=0;EndScissorMode();
    }
    if(edit&&lab_login_number("/grid/visible")){float step=lab_login_number("/grid/step");for(float v=step;v<.999;v+=step){DrawLineEx((Vector2){screen.x+v*screen.width,screen.y},(Vector2){screen.x+v*screen.width,screen.y+screen.height},1,Fade(AppTheme.border,.22));DrawLineEx((Vector2){screen.x,screen.y+v*screen.height},(Vector2){screen.x+screen.width,screen.y+v*screen.height},1,Fade(AppTheme.border,.22));}}
@@ -135,8 +167,13 @@ static void LoginFont(int x,int* y,int w,const char* path){
 static void LoginOption(int id,int x,int* y,int w,const char* label,const char* path,const char** labels,const char** values,int count){int selected=0;for(int i=0;i<count;i++)if(!strcmp(lab_login_text(path),values[i]))selected=i;int next=Choice(id,x,y,w,label,labels,count,selected);if(next!=selected)lab_login_set_text(path,values[next]);}
 static void LoginWallpaperInspector(int x,int* y,int w){
  int i=lab_login_selected();if(i<0){*y+=TextLines(lab_tr("Seleziona uno sfondo per vedere dettagli e azioni"),x,*y,w,14,3,muted);return;}
- UiText(lab_tr("Sfondo selezionato"),x,*y,15,muted);*y+=36;float h=Clamp(w*9.f/16,100,320);float values[14];for(int n=0;n<14;n++)values[n]=lab_login_image(loginImageKeys[n]);
- LoginEditedPreview(LoginWallpaperTexture(i),(Rectangle){x,*y,w,h},values);bool local=!strcmp(lab_origin(i),"local");const char* badge=lab_tr(loginStillTextures[i].id?"Fotogramma della scena":local?"Anteprima":"Miniatura del Workshop");ThemePanel((Rectangle){x+8,*y+8,UiMeasure(badge,12)+24,24},.3f,6,Fade(BLACK,.7));UiText(badge,x+20,*y+14,12,WHITE);*y+=h+18;*y+=TextLines(lab_title(i),x,*y,w,22,3,AppTheme.text)+12;UiText(TextFormat("%s · %s",TypeLabel(i),ResolutionLabel(i)),x,*y,14,muted);*y+=27;UiText(!strcmp(lab_origin(i),"local")?lab_tr("Locale"):"Steam",x,*y,12,AppTheme.border);*y+=28;
+ UiText(lab_tr("Sfondo selezionato"),x,*y,15,muted);*y+=36;float aspect=loginCanvasRect.width>0?loginCanvasRect.height/loginCanvasRect.width:9.f/16;
+ if(strcmp(lab_login_text("/mode"),"span")){
+    float width,height;
+    if(lab_login_display_pixels(LoginOutputIndex("/output"),&width,&height))aspect=height/width;
+ }
+ float h=fminf(w*aspect,320),previewWidth=h/aspect;float values[14];for(int n=0;n<14;n++)values[n]=lab_login_image(loginImageKeys[n]);
+ LoginEditedPreview(LoginWallpaperTexture(i),(Rectangle){x+(w-previewWidth)/2,*y,previewWidth,h},values);bool local=!strcmp(lab_origin(i),"local");const char* badge=lab_tr(loginStillTextures[i].id?"Fotogramma della scena":local?"Anteprima":"Miniatura del Workshop");ThemePanel((Rectangle){x+8,*y+8,UiMeasure(badge,12)+24,24},.3f,6,Fade(BLACK,.7));UiText(badge,x+20,*y+14,12,WHITE);*y+=h+18;*y+=TextLines(lab_title(i),x,*y,w,22,3,AppTheme.text)+12;UiText(TextFormat("%s · %s",TypeLabel(i),ResolutionLabel(i)),x,*y,14,muted);*y+=27;UiText(!strcmp(lab_origin(i),"local")?lab_tr("Locale"):"Steam",x,*y,12,AppTheme.border);*y+=28;
  loginCopyLibrary=(Rectangle){x,*y,w,38};if(Button(loginCopyLibrary,lab_tr("Copia impostazioni dalla libreria"),false,!lab_login_busy())){lab_login_copy_library();}*y+=46;
  if(InspectorSection(0,x,y,w,lab_tr("Display di destinazione"))){
   const char* modes[]={lab_tr("Monitor singolo"),lab_tr("Duplicato"),lab_tr("Panoramico")},*keys[]={"single","mirror","span"};LoginOption(110,x,y,w,lab_tr("Display"),"/mode",modes,keys,3);
@@ -230,11 +267,12 @@ static void LoginGrid(Rectangle area){
  y+=48;if(loginFiltersOpen){float width=fminf(260,area.width*.43);FiltersPanel((Rectangle){area.x,y,width,area.height-106});area.x+=width;area.width-=width;}
  int codes[64],resolutions=ActiveResolutionCodes(codes),mask=0;for(int n=0;n<6;n++)if(wholeResGroups[n])mask|=1<<n;
  unsigned long query=filterType+filterAudio*13+filterSource*67+lab_option("filter_any")*37+mask*119;for(const char* p=loginSearch;*p;p++)query=query*33+(unsigned char)*p;for(int n=0;n<resolutions;n++)query=query*33+codes[n];static unsigned long previous=0;if(query!=previous){previous=query;loginPage=1;loginScroll=0;}
+ int selection=lab_login_selected();
  int indices[MAX_POSSIBLE_WALLPAPERS],count=0,available=0;for(int pass=0;pass<2;pass++){for(int i=0;i<wallpaper_count;i++)if(!deleted[i]&&lab_login_supported(i)==!pass&&(!*loginSearch||stristr(lab_title(i),loginSearch))&&lab_matches_grouped(i,filterType,filterAudio,codes,resolutions,mask,filterSource))indices[count++]=i;if(!pass)available=count;}
  loginAvailableCount=available;loginUnsupportedCount=count-available;Rectangle grid={area.x,y,area.width,area.height-106};if(Hot(grid,true))loginScroll=fmaxf(0,loginScroll-ScrollInput(grid)*64);LibraryGridLayout layout=library_grid_layout(grid.width,180);int per=lab_option("page_size");if(!per)per=100;int pages=fmaxf(1,ceilf(count/(float)per));loginPage=Clamp(loginPage,1,pages);int begin=(loginPage-1)*per,shown=fminf(per,count-begin);float rowHeight=layout.tile+106;
  int good=fmaxf(0,fminf(shown,available-begin)),bad=shown-good;float split=ceilf(good/(float)layout.columns)*rowHeight+38,extent=(good?split:0)+(bad?44+bad*96:0);loginScroll=Clamp(loginScroll,0,fmaxf(0,extent-grid.height));loginCardCount=0;
  BeginScissorMode(grid.x,grid.y,grid.width,grid.height);if(good)UiText(lab_tr("Sfondi disponibili"),grid.x+20,grid.y+4-loginScroll,15,AppTheme.text);if(bad)UiText(lab_tr("Sfondi non supportati"),grid.x+20,grid.y+(good?split:0)+4-loginScroll,15,AppTheme.text);
- for(int n=0;n<shown;n++){int i=indices[begin+n],slot=n<good?n:n-good;float top=n<good?32:(good?split:0)+40;Rectangle card=n<good?(Rectangle){grid.x+20+(slot%layout.columns)*(layout.tile+22),grid.y+top+(slot/layout.columns)*rowHeight-loginScroll,layout.tile,layout.tile+94}:(Rectangle){grid.x+20,grid.y+top+slot*96-loginScroll,grid.width-40,86};if(card.y+card.height<grid.y||card.y>grid.y+grid.height)continue;if(loginCardCount<200){loginCards[loginCardCount]=card;loginCardIndices[loginCardCount++]=i;}bool supported=lab_login_supported(i),selected=i==lab_login_selected();ThemePanel(card,.02f,8,selected?AppTheme.border:control);if(!supported){Rectangle picture={card.x+6,card.y+6,74,74};if(atomic_load(&wallpapers[i].loaded))Cover(wallpapers[i].texture,picture,true);ClippedText(lab_title(i),(Rectangle){card.x+92,card.y+8,card.width-104,24},14,AppTheme.text);TextLines(lab_login_reason(i),card.x+92,card.y+34,card.width-104,12,3,muted);continue;}Rectangle thumb={card.x+5,card.y+5,card.width-10,layout.tile-10};if(atomic_load(&wallpapers[i].loaded))Cover(wallpapers[i].texture,thumb,true);else DrawRectangleRec(thumb,surface);ClippedText(lab_title(i),(Rectangle){card.x+10,card.y+layout.tile+4,card.width-20,24},15,AppTheme.text);TextLines(supported?(!strcmp(lab_origin(i),"local")?lab_tr("Locale"):"Steam"):lab_login_reason(i),card.x+10,card.y+layout.tile+32,card.width-20,12,3,muted);if(Hot(card,supported)&&CheckCollisionPointRec(GetMousePosition(),grid)&&IsMouseButtonPressed(MOUSE_BUTTON_LEFT))lab_login_select(i);}
+ for(int n=0;n<shown;n++){int i=indices[begin+n],slot=n<good?n:n-good;float top=n<good?32:(good?split:0)+40;Rectangle card=n<good?(Rectangle){grid.x+20+(slot%layout.columns)*(layout.tile+22),grid.y+top+(slot/layout.columns)*rowHeight-loginScroll,layout.tile,layout.tile+94}:(Rectangle){grid.x+20,grid.y+top+slot*96-loginScroll,grid.width-40,86};if(card.y+card.height<grid.y||card.y>grid.y+grid.height)continue;if(loginCardCount<200){loginCards[loginCardCount]=card;loginCardIndices[loginCardCount++]=i;}bool supported=lab_login_supported(i),selected=i==selection;ThemePanel(card,.02f,8,selected?AppTheme.border:control);if(!supported){Rectangle picture={card.x+6,card.y+6,74,74};if(ThumbnailReady(i))Cover(wallpapers[i].texture,picture,true);ClippedText(lab_title(i),(Rectangle){card.x+92,card.y+8,card.width-104,24},14,AppTheme.text);TextLines(lab_login_reason(i),card.x+92,card.y+34,card.width-104,12,3,muted);continue;}Rectangle thumb={card.x+5,card.y+5,card.width-10,layout.tile-10};if(ThumbnailReady(i))Cover(wallpapers[i].texture,thumb,true);else DrawRectangleRec(thumb,surface);ClippedText(lab_title(i),(Rectangle){card.x+10,card.y+layout.tile+4,card.width-20,24},15,AppTheme.text);TextLines(supported?(!strcmp(lab_origin(i),"local")?lab_tr("Locale"):"Steam"):lab_login_reason(i),card.x+10,card.y+layout.tile+32,card.width-20,12,3,muted);if(Hot(card,supported)&&CheckCollisionPointRec(GetMousePosition(),grid)&&IsMouseButtonPressed(MOUSE_BUTTON_LEFT))lab_login_select(i);}
  EndScissorMode();int move=PageFooter(area,loginPage,pages,false);if(move){loginPage=move==2?1:loginPage+move;loginScroll=0;}
 }
 static void LoginWorkspace(Rectangle area){

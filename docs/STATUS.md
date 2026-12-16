@@ -1,9 +1,8 @@
 # Current beta status
 
-As of 2026-11-21, the current release is **0.25.0-beta.1**. Wallpaper Lab is in
-active testing and is **not a stable 1.0 product**. All development work through
-the old 2.5.1 label is included; this is a release-policy correction, not a feature
-or configuration downgrade.
+Version **0.25.1-beta.1** targets editor performance and Wayland login
+captures. Wallpaper Lab remains in open beta. See the [verification report](../tests/RESULTS.md)
+for measurements and the limits of the boot tests.
 
 ## Version mapping and release policy
 
@@ -12,7 +11,8 @@ or configuration downgrade.
 | 0.24.0-beta.1 | Earlier public beta, retained unchanged |
 | v1.0.0 | Legacy experimental binary snapshot, formerly mislabeled stable; tag/assets retained and GitHub release reclassified as prerelease |
 | 1.1.0–2.5.1 | Historical development labels used in commits and test reports |
-| **0.25.0-beta.1** | Current consolidated beta, including those development features |
+| 0.25.0-beta.1 | Consolidated beta including those development features |
+| **0.25.1-beta.1** | On-demand thumbnails, lower idle load and corrected hidden capture geometry |
 
 The executable, build manifest, installer, full source archive and release tag
 use the same complete version. Subsequent releases use `0.x.y-beta.N` and GitHub's

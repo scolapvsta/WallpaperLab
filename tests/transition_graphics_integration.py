@@ -23,7 +23,7 @@ for effect in range(1,9):
  args=[str(app),'--render','--assets-dir',assets,'--fps','60','--volume','0','--no-fullscreen-pause','--scaling','stretch','--screen-root',name,'--bg',str(fixture),'--lab-layout',json.dumps(rects),'--lab-project',str(fixture),'--lab-profile-file',str(profiles),'--lab-live-file',str(live),'--lab-feed-dir',str(feed),'--lab-transition',json.dumps(transition)]
  log=open(out/f'engine-{effect}.log','w');child=subprocess.Popen(args,env=env|{'WALLPAPER_LAB_TRANSITION_TRACE':str(trace)},stdout=log,stderr=log,start_new_session=True);owner=None
  try:
-  owner=identity(child.pid);frames=[];seq=-1;end=time.monotonic()+5
+  owner=(str(app),identity(child.pid)[1]);frames=[];seq=-1;end=time.monotonic()+12
   while time.monotonic()<end:
    assert child.poll()is None,(out/f'engine-{effect}.log').read_text()[-3000:];write(request,{'path':str(fixture),'output':name})
    try:

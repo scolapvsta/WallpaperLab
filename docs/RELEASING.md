@@ -35,7 +35,7 @@ existing release artifacts.
    assume .gitignore retroactively removes history. No force-push is needed.
 6. Check `git diff --check`, stage only intended files, commit and push. Package
    that final commit so the binary manifest identifies its source. Include
-   licenses in the payload, including CEF CREDITS.html and kissfft notices.
+   licenses in the payload, including the full compressed CEF CREDITS.html and kissfft notices.
    Run `scripts/package-source.py` for the full source archive (including pinned
    submodules, not GitHub's root-only autoarchive). Audit source archive paths.
 7. Create a GitHub **prerelease** named/tagged with the full beta version and

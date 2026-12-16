@@ -179,9 +179,6 @@ static bool smokeApplyStarted=false, smokeApplySucceeded=false;
 static int smokeFramesAfterApply=0;
 
 
-static atomic_int next_load_index = 0;
-static atomic_bool loader_running = true;
-
 static Image pendingImages[MAX_POSSIBLE_WALLPAPERS];
 static atomic_bool imagePending[MAX_POSSIBLE_WALLPAPERS];
 
@@ -321,7 +318,7 @@ static Image LoadThumbnailImage(const char *fp)
             ImageResize(&i,g_base_thumb_size,g_base_thumb_size);
         }else{
             float scale=fminf(1,g_base_thumb_size/(float)(i.width>i.height?i.width:i.height));
-            ImageResize(&i,fmaxf(1,i.width*scale),fmaxf(1,i.height*scale));
+            if(scale<1)ImageResize(&i,fmaxf(1,i.width*scale),fmaxf(1,i.height*scale));
         }
     }
     else
@@ -331,30 +328,7 @@ static Image LoadThumbnailImage(const char *fp)
     return i;
 }
 
-void *LoaderThread(void* a)
-{
-    while (atomic_load(&loader_running))
-    {
-        int i = atomic_fetch_add(&next_load_index, 1);
-        if (i >= wallpaper_count)
-        {
-            if(popupView)break;
-            usleep(100000);
-            continue;
-        }
-        if(popupView && !lab_favorite(i)&&i!=popupAnchor)continue;
-        if (!atomic_load(&imagePending[i]) && !atomic_load(&wallpapers[i].loaded))
-        {
-            Image img = LoadThumbnailImage(wallpapers[i].path);
-            if (img.data)
-            {
-                pendingImages[i] = img;
-                atomic_store(&imagePending[i], true);
-            }
-        }
-    }
-    return NULL;
-}
+#include "thumbnail_queue.h"
 
 void TriggerEffect(EffectType type, float duration)
 {
@@ -674,7 +648,7 @@ static void PopupTexture(Texture2D texture, Rectangle source, Rectangle rect, fl
 }
 static void PopupCard(int index, Rectangle rect, float radius, Vector2 origin) {
     rect.x+=origin.x;rect.y+=origin.y;popupHitRects[index]=rect;if(popupView&&popupHitCount<MAX_POSSIBLE_WALLPAPERS*8){Rectangle hit=rect;hit.x+=popupHitOffset;hit.y+=popupHitOffset;popupHits[popupHitCount++]=(PopupHit){index,hit};}
-    if(atomic_load(&wallpapers[index].loaded)) {
+    if(ThumbnailReady(index)) {
         Texture2D texture=wallpapers[index].texture;
         PopupTexture(texture,(Rectangle){0,0,texture.width,texture.height},rect,radius,2.6f,true,WHITE);
     } else {
@@ -768,6 +742,10 @@ int carousel_popup_main(void) {
     PopupLayout layout=frame.content;
     g_base_thumb_size=256; // Keep enlarged previews sharp; layout still uses 160px cells.
     SetTraceLogLevel(LOG_WARNING);
+    for (int n=0; n<count && n<12; ++n) {
+        int offset = n%2 ? (n+1)/2 : -n/2;
+        ThumbnailReady(indices[(position+count+offset)%count]);
+    }
     // Decode in parallel with window creation, not after the first frame.
     pthread_t loaders[3];for(int t=0;t<3;t++)pthread_create(&loaders[t],NULL,LoaderThread,NULL);
     const char* captureDir=getenv("WALLPAPER_LAB_POPUP_CAPTURE");
@@ -775,7 +753,6 @@ int carousel_popup_main(void) {
     unsigned int captureFlags=captureDir&&getenv("WALLPAPER_LAB_POPUP_HIDDEN")?FLAG_WINDOW_HIDDEN:0;
     SetConfigFlags(FLAG_WINDOW_UNDECORATED|FLAG_WINDOW_TRANSPARENT|FLAG_MSAA_4X_HINT|captureFlags);
     InitWindow(frame.width,frame.height,"Wallpaper Lab Carousel");SetAppIcon();InitBackdrop();SetExitKey(KEY_NULL);SetTargetFPS(120);
-    uiFont=LoadSystemFont(lab_font(),28,NULL,0);if(!uiFont.texture.id)uiFont=GetFontDefault();SetTextureFilter(uiFont.texture,TEXTURE_FILTER_BILINEAR);
     InitPopupImages();
     RenderTexture2D panel=LoadRenderTexture(layout.width,layout.height);
     RenderTexture2D canvas=LoadRenderTexture(frame.width,frame.height);
@@ -836,11 +813,7 @@ int carousel_popup_main(void) {
         popup_motion_timed(&scrollMotion,targetPhase,dt,lab_option("switcher_motion")/1000.f);
         if(lab_option("reduce_motion")){scrollMotion=(PopupMotion){targetPhase,0};for(int j=0;j<count;j++)wallpapers[indices[j]].hoverAnim=j==position?1:0;}
         float phase=count>0?fmodf(scrollMotion.value+count,count):0;
-        // Upload the selected preview first, then its neighbours.
-        for(int n=0,loaded=0;n<count&&loaded<8;n++){
-            int i=indices[(position+n)%count];
-            if(atomic_load(&imagePending[i])){wallpapers[i].texture=LoadTextureFromImage(pendingImages[i]);SetTextureFilter(wallpapers[i].texture,TEXTURE_FILTER_BILINEAR);UnloadImage(pendingImages[i]);atomic_store(&wallpapers[i].loaded,true);atomic_store(&imagePending[i],false);loaded++;}
-        }
+        UploadImages();
         const char* popupTrace=getenv("WALLPAPER_LAB_POPUP_STATE");if(popupTrace){FILE* f=fopen(popupTrace,"w");if(f){fprintf(f,"{\"design\":%d,\"theme\":%d,\"font\":\"%s\",\"general_font_override\":%s,\"selected\":%d,\"position\":%d,\"baseline\":%d,\"steps\":%d,\"padding\":%d,\"width\":%d,\"height\":%d,\"tile\":%d,\"focus\":%.3f,\"hits\":[",ActiveThemeDesign(),themeId,lab_font_family(),lab_option("general_font_enabled")?"true":"false",position>=0?indices[position]:-1,position,baseline,steps,frame.padding,layout.width,layout.height,layout.tile,position>=0?wallpapers[indices[position]].hoverAnim:0);for(int hit=0;hit<popupHitCount;hit++){PopupHit h=popupHits[hit];fprintf(f,"%s[%d,%.1f,%.1f,%.1f,%.1f]",hit?",":"",h.index,h.rect.x,h.rect.y,h.rect.width,h.rect.height);}fprintf(f,"]}\n");fclose(f);}}
 
         memset(popupHitRects,0,sizeof(popupHitRects));popupHitCount=0;popupHitOffset=frame.padding;
@@ -873,7 +846,7 @@ int carousel_popup_main(void) {
     }
     SetWindowState(FLAG_WINDOW_HIDDEN);
     if(confirm&&position>=0)choice=indices[position];
-    atomic_store(&loader_running,false);for(int t=0;t<3;t++)pthread_join(loaders[t],NULL);
+    StopLoaders(loaders,3);
     for(int i=0;i<wallpaper_count;i++){
         if(atomic_load(&wallpapers[i].loaded))UnloadTexture(wallpapers[i].texture);
         if(atomic_load(&imagePending[i]))UnloadImage(pendingImages[i]);
@@ -881,6 +854,6 @@ int carousel_popup_main(void) {
     }
     if(IsRenderTextureValid(canvas))UnloadRenderTexture(canvas);
     if(IsRenderTextureValid(panel))UnloadRenderTexture(panel);
-    if(backdropShader.id)UnloadShader(backdropShader);UnloadShader(popupImageShader);if(uiFont.texture.id!=GetFontDefault().texture.id)UnloadFont(uiFont);
+    if(backdropShader.id)UnloadShader(backdropShader);UnloadShader(popupImageShader);
     UnloadTexture(appIconTexture);CloseWindow();return choice;
 }
