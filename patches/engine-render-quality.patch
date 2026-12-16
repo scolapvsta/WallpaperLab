@@ -1,0 +1,156 @@
+diff --git a/src/WallpaperEngine/Render/Drivers/GLFWOpenGLDriver.cpp b/src/WallpaperEngine/Render/Drivers/GLFWOpenGLDriver.cpp
+index f2f0410..113eba9 100644
+--- a/src/WallpaperEngine/Render/Drivers/GLFWOpenGLDriver.cpp
++++ b/src/WallpaperEngine/Render/Drivers/GLFWOpenGLDriver.cpp
+@@ -1,3 +1,4 @@
++#include "WallpaperEngine/Render/Helpers/RenderQuality.h"
+ #include "WallpaperEngine/Render/Helpers/LoginOverlay.h"
+ #include "GLFWOpenGLDriver.h"
+ #include "VideoFactories.h"
+@@ -28,7 +29,7 @@ GLFWOpenGLDriver::GLFWOpenGLDriver (const char* windowTitle, ApplicationContext&
+     }
+ 
+     // set some window hints (opengl version to be used)
+-    glfwWindowHint (GLFW_SAMPLES, std::getenv ("WALLPAPER_LAB_HIDDEN_RENDER") ? 0 : 4);
++    glfwWindowHint (GLFW_SAMPLES, (std::getenv ("WALLPAPER_LAB_HIDDEN_RENDER") || WallpaperEngine::Render::Quality::lightweight ()) ? 0 : 4);
+     glfwWindowHint (GLFW_CONTEXT_VERSION_MAJOR, 3);
+     glfwWindowHint (GLFW_CONTEXT_VERSION_MINOR, 3);
+     glfwWindowHint (GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+diff --git a/src/WallpaperEngine/Render/Drivers/WaylandOpenGLDriver.cpp b/src/WallpaperEngine/Render/Drivers/WaylandOpenGLDriver.cpp
+index 2a82c66..ff4897e 100644
+--- a/src/WallpaperEngine/Render/Drivers/WaylandOpenGLDriver.cpp
++++ b/src/WallpaperEngine/Render/Drivers/WaylandOpenGLDriver.cpp
+@@ -1,3 +1,4 @@
++#include "WallpaperEngine/Render/Helpers/RenderQuality.h"
+ #include "WallpaperEngine/Render/Helpers/LoginOverlay.h"
+ #include "WaylandOpenGLDriver.h"
+ #include "VideoFactories.h"
+@@ -210,7 +211,7 @@ void WaylandOpenGLDriver::initEGL () {
+ 
+     EGLint matchedConfigs = 0;
+     const EGLint CONFIG_ATTRIBUTES[] = {
+-	EGL_SURFACE_TYPE,    EGL_WINDOW_BIT, EGL_RED_SIZE, 1, EGL_GREEN_SIZE, 1, EGL_BLUE_SIZE, 1, EGL_SAMPLES, 4,
++	EGL_SURFACE_TYPE,    EGL_WINDOW_BIT, EGL_RED_SIZE, 1, EGL_GREEN_SIZE, 1, EGL_BLUE_SIZE, 1, EGL_SAMPLES, WallpaperEngine::Render::Quality::lightweight () ? 0 : 4,
+ 	EGL_RENDERABLE_TYPE, EGL_OPENGL_BIT, EGL_NONE,
+     };
+ 
+diff --git a/src/WallpaperEngine/Render/FBOProvider.cpp b/src/WallpaperEngine/Render/FBOProvider.cpp
+index 556a6eb..be5b95b 100644
+--- a/src/WallpaperEngine/Render/FBOProvider.cpp
++++ b/src/WallpaperEngine/Render/FBOProvider.cpp
+@@ -1,3 +1,4 @@
++#include "WallpaperEngine/Render/Helpers/RenderQuality.h"
+ #include "FBOProvider.h"
+ #include <gmpxx.h>
+ 
+@@ -19,6 +20,14 @@ std::shared_ptr<CFBO> FBOProvider::create (
+     const std::string& name, TextureFormat format, uint32_t flags, float scale, glm::vec2 realSize,
+     glm::vec2 textureSize
+ ) {
++    // Downsample the render targets, leaving the camera projection, source
++    // textures and custom shader data buffers in their original units.
++    if (name == "_rt_FullFrameBuffer" || name == "_rt_shadowAtlas" ||
++        name.starts_with ("_rt_imageLayerComposite_") || name == "_rt_Bloom" ||
++        name == "_rt_4FrameBuffer" || name == "_rt_8FrameBuffer") {
++        realSize = { Quality::dimension (realSize.x), Quality::dimension (realSize.y) };
++        textureSize = { Quality::dimension (textureSize.x), Quality::dimension (textureSize.y) };
++    }
+     return this->m_fbos[name] = std::make_shared<CFBO> (
+ 	       name, TextureFormat_ARGB8888, flags, scale, realSize.x, realSize.y, textureSize.x, textureSize.y
+ 	   );
+diff --git a/src/WallpaperEngine/Render/Helpers/RenderQuality.h b/src/WallpaperEngine/Render/Helpers/RenderQuality.h
+new file mode 100644
+index 0000000..fb65a20
+--- /dev/null
++++ b/src/WallpaperEngine/Render/Helpers/RenderQuality.h
+@@ -0,0 +1,21 @@
++#pragma once
++#include <algorithm>
++#include <cstdlib>
++#include <string_view>
++
++namespace WallpaperEngine::Render::Quality {
++// One immutable policy per renderer. Never change compositor geometry, source
++// coordinates, or the sizes of live feeds and transition snapshots.
++inline bool lightweight () {
++    static const bool enabled = std::getenv ("WALLPAPER_LAB_LIGHTWEIGHT") != nullptr;
++    return enabled;
++}
++inline int dimension (int pixels) {
++    static const int percent = [] {
++        const auto* raw = std::getenv ("WALLPAPER_LAB_RENDER_SCALE");
++        const std::string_view value = raw ? raw : "";
++        return value == "50" ? 50 : value == "75" ? 75 : 100;
++    } ();
++    return std::max (1, static_cast<int> ((static_cast<long long> (pixels) * percent + 50) / 100));
++}
++}
+diff --git a/src/WallpaperEngine/Render/Wallpapers/CScene.cpp b/src/WallpaperEngine/Render/Wallpapers/CScene.cpp
+index bfc897f..1ed967a 100644
+--- a/src/WallpaperEngine/Render/Wallpapers/CScene.cpp
++++ b/src/WallpaperEngine/Render/Wallpapers/CScene.cpp
+@@ -1,3 +1,4 @@
++#include "WallpaperEngine/Render/Helpers/RenderQuality.h"
+ #include "WallpaperEngine/Render/Objects/CImage.h"
+ #include "WallpaperEngine/Render/Objects/CParticle.h"
+ #include "WallpaperEngine/Render/Objects/CSound.h"
+@@ -103,6 +104,9 @@ CScene::CScene (
+ 	this->addObjectToRenderOrder (*object);
+     }
+ 
++    // Bloom and its auxiliary targets are optional. Keep all ordinary scene layers.
++    if (Quality::lightweight ()) return;
++
+     // create extra framebuffers for the bloom effect
+     this->_rt_4FrameBuffer = this->create (
+ 	"_rt_4FrameBuffer", TextureFormat_ARGB8888, TextureFlags_ClampUVs, 1.0, { sceneWidth / 4, sceneHeight / 4 },
+diff --git a/src/WallpaperEngine/Render/Wallpapers/CWeb.cpp b/src/WallpaperEngine/Render/Wallpapers/CWeb.cpp
+index cd993b6..bebefcf 100644
+--- a/src/WallpaperEngine/Render/Wallpapers/CWeb.cpp
++++ b/src/WallpaperEngine/Render/Wallpapers/CWeb.cpp
+@@ -1,3 +1,4 @@
++#include "WallpaperEngine/Render/Helpers/RenderQuality.h"
+ // This code is a modification of the original projects that can be found at
+ // https://github.com/if1live/cef-gl-example
+ // https://github.com/andmcgregor/cefgui
+@@ -111,8 +112,9 @@ void CWeb::syncAudio () {
+ 
+ void CWeb::renderFrame (const glm::ivec4& viewport) {
+     // ensure the viewport matches the window size, and resize if needed
+-    if (viewport.z != this->getWidth () || viewport.w != this->getHeight ()) {
+-	this->setSize (viewport.z, viewport.w);
++    const int width = Quality::dimension (viewport.z), height = Quality::dimension (viewport.w);
++    if (width != this->getWidth () || height != this->getHeight ()) {
++	this->setSize (width, height);
+     }
+ 
+     if (!this->m_client->error.empty ()) throw std::runtime_error (this->m_client->error);
+@@ -158,6 +160,8 @@ void CWeb::updateMouse (const glm::ivec4& viewport) {
+     evt.x = std::clamp (static_cast<int> (position.x - viewport.x), 0, viewport.z);
+     // Convert from OpenGL coordinates (Y=0 at bottom) to CEF coordinates (Y=0 at top)
+     evt.y = viewport.w - std::clamp (static_cast<int> (position.y - viewport.y), 0, viewport.w);
++    evt.x = static_cast<int> (double (evt.x) * this->getWidth () / std::max (1, viewport.z));
++    evt.y = static_cast<int> (double (evt.y) * this->getHeight () / std::max (1, viewport.w));
+     // Send mouse position to cef
+     this->m_browser->GetHost ()->SendMouseMoveEvent (evt, false);
+ 
+diff --git a/src/WallpaperEngine/VideoPlayback/MPV/GLPlayer.cpp b/src/WallpaperEngine/VideoPlayback/MPV/GLPlayer.cpp
+index 39f1ff8..87ed7f0 100644
+--- a/src/WallpaperEngine/VideoPlayback/MPV/GLPlayer.cpp
++++ b/src/WallpaperEngine/VideoPlayback/MPV/GLPlayer.cpp
+@@ -1,3 +1,4 @@
++#include "WallpaperEngine/Render/Helpers/RenderQuality.h"
+ #include "GLPlayer.h"
+ 
+ #include "WallpaperEngine/Logging/Log.h"
+@@ -152,8 +153,8 @@ void GLPlayer::render () const {
+ 	    continue;
+ 	}
+ 
+-	this->m_width = width;
+-	this->m_height = height;
++	this->m_width = this->m_doWeOwnFramebuffer ? width : WallpaperEngine::Render::Quality::dimension (width);
++	this->m_height = this->m_doWeOwnFramebuffer ? height : WallpaperEngine::Render::Quality::dimension (height);
+ 	// reconfigure the texture
+ 	glBindTexture (GL_TEXTURE_2D, this->m_outputTexture);
+ 	glTexImage2D (GL_TEXTURE_2D, 0, GL_RGBA8, this->m_width, this->m_height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);

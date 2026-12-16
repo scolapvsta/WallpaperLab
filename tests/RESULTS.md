@@ -8,9 +8,46 @@ outside Git under `local/` or isolated XDG directories.
 
 ## Current beta baseline
 
-The current version is **0.25.1-beta.1**. Earlier 1.x–2.x labels below identify
+The current version is **0.26.0-beta.1**. Earlier 1.x–2.x labels below identify
 historical development snapshots, not stable support guarantees. Current scope,
 known issues and release criteria are tracked in [beta status](../docs/STATUS.md).
+
+## Session restore and render quality — 2026-12-16 (0.26.0-beta.1)
+
+- Passed 25/25 CTest cases. The new isolated test covers a missing launcher,
+  paths with spaces, desktop-file validation, idempotent on/off, backup before
+  removal, edited and symlinked entries, rejected scale values and restoration of
+  saved settings after GPU power saving is disabled.
+- Used a synthetic wallpaper and isolated HOME/XDG directories in a running
+  Hyprland session. The installed systemd generator created the expected XDG
+  unit. Running its launcher started the saved wallpaper without a selector.
+  Repeating the command kept the PID. Disabling preserved the active wallpaper
+  and prevented restart after Stop. Preferences stayed byte-identical.
+- Checked all four corner colors and full 960×540 output at 100%, 75% and 50%
+  on video and web fixtures. CSS media queries checked the actual browser
+  viewport. All six cases passed. The login editor passed three aspect ratios
+  and a black-intro video with child cleanup. All 32 popup captures passed
+  across 20 palettes and four layouts. Native scene/video preview and foreign
+  process preservation passed.
+- Sampled one 3840×2160 scene in a hidden 1280×720 window on Intel integrated
+  graphics. Each run requested 30 FPS with input, audio analysis and parallax
+  disabled. After three seconds, sampled the renderer's i915 DRM client counters
+  over four seconds. The scene had some unsupported shader effects in this
+  engine. All four outputs remained visible with consistent framing.
+
+| Internal scale | GPU power saving | Allocations reported by DRM | Render engine busy time |
+| --- | --- | ---: | ---: |
+| 100% | Off | 723 MiB | 55% |
+| 75% | Off | 569 MiB | 36% |
+| 50% | Off | 446 MiB | 18% |
+| 50% | On | 446 MiB | 17% |
+
+The figures are individual samples of client allocations and render engine
+time, not resident VRAM, total system load or power draw. Hidden windows already
+omit multisampling. In a separate five-second idle selector sample with 137
+library entries, lightweight UI changed the cadence from 30 to 12 FPS and
+client allocations from 99 to 67 MiB. Hardware, wallpaper and driver behavior
+vary. No reboot, physical multi-display test or discrete GPU benchmark was run.
 
 ## Resource use and native login — 2026-12-16 (0.25.1-beta.1)
 

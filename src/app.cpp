@@ -5,6 +5,7 @@
 #include "workshop.hpp"
 #include "catalog.hpp"
 #include "preferences.hpp"
+#include "autostart.hpp"
 #include "project_properties.hpp"
 #include "project_source.hpp"
 #include "shortcuts.hpp"
@@ -47,6 +48,7 @@ using namespace lab;
 std::vector<Item> items;
 VideoScan startupVideos;
 bool catalogReplaced=false;
+bool startupRegistered=false;
 std::vector<std::string> monitors, monitorLabels;
 std::vector<Display> displayData;
 DisplayCanvas displayDraft;
@@ -195,8 +197,15 @@ std::vector<std::string> renderArgs(const Item& item,const json& prefs,bool prev
     if(!preview&&usesAwww(item,prefs))return {executable(),"--awww-render",json(awwwArgs(item,prefs,monitors)).dump()};
     std::string assets;if(item.origin=="local"&&item.type!="scene"){auto empty=stateDir()/"local-assets";fs::create_directories(empty);assets=empty.string();}else assets=assetsPath();if(assets.empty())throw std::runtime_error("Assets di Wallpaper Engine non trovati nelle librerie Steam");
     auto profilesForRender=loadPlacements();auto profile=profilesForRender.value(item.path,json::object()).value("playback",json::object());
-    auto enabled=[&](const char* local,const char* global){return !prefs.value(global,false)&&profile.value(local,true);};
-    std::vector<std::string> args={executable(),"--render","--assets-dir",assets,"--fps",std::to_string(std::clamp(prefs.value("fps",60),15,120)),"--volume",enabled("audio","muted")?"100":"0"};
+    const bool light=prefs.value("lightweight",false);
+    auto enabled=[&](const char* local,const char* global){
+        if(light && std::string_view(local)!="audio")return false;
+        return !prefs.value(global,false)&&profile.value(local,true);
+    };
+    std::vector<std::string> args={executable(),"--render","--assets-dir",assets,"--fps",std::to_string(std::clamp(prefs.value("fps",60),15,light?30:120)),"--volume",enabled("audio","muted")?"100":"0"};
+    if(light)args.push_back("--lab-lightweight");
+    const int scale=prefs.value("render_scale",100);
+    if(scale!=100)args.insert(args.end(),{"--lab-scale",std::to_string(scale)});
     if(auto prime=lab::driPrimeFor(prefs.value("render_gpu",std::string()),renderGpuList);!prime.empty())args.insert(args.end(),{"--lab-gpu",prime});
     if(!enabled("reactive","disable_audio_processing"))args.push_back("--no-audio-processing");
     if(!enabled("mouse","disable_mouse"))args.push_back("--disable-mouse");
@@ -234,18 +243,36 @@ std::vector<std::string> renderArgs(const Item& item,const json& prefs,bool prev
     }
     return args;
 }
-std::string launch(Item item,json prefs,bool preview,int direction=0) {
+std::string launch(Item item,json prefs,bool preview,int direction=0,int startupScreen=-1) {
     pid_t pid=-1;fs::path ready,transitionGate;
     try {
         fs::create_directories(stateDir());
         ControllerLock lock;
         prefs=loadSettings();
+        const bool atLogin=startupScreen>=0;
+        if(atLogin){
+            // A delayed autostart must never replace a wallpaper the user
+            // has already applied, or write a stale selection to settings.
+            if(!startupEnabled())return {};
+            prefs["screen"]=startupScreen;
+            auto current=running();
+            if(prefs.value("mode",std::string())=="single"){
+                const auto& output=monitors.at(startupScreen);
+                auto saved=prefs.value("monitor_wallpapers",json::object());
+                if(!saved.empty() && saved.value(output,std::string())!=item.path)return {};
+                if(saved.empty() && prefs.value("path",std::string())!=item.path)return {};
+                if(owned(selectedRunning(prefs)))return {};
+            }else{
+                if(prefs.value("path",std::string())!=item.path || owned(current))return {};
+                if(current.contains("outputs"))for(auto& node:current["outputs"])if(owned(node))return {};
+            }
+        }
         if(direction) {
             auto active=selectedRunning(prefs);item=items.at(nextCarouselItem(loadCarousel(),items,owned(active)?active.value("path",std::string()):prefs.value("path",std::string()),direction));
             if(owned(active)&&active.value("path",std::string())==item.path)return {};
         }
         auto args=renderArgs(item,prefs,preview);
-        if(!preview&&!usesAwww(item,prefs)&&prefs.value("transition_type",0)>0&&!prefs.value("reduce_motion",false)){
+        if(!atLogin&&!preview&&!prefs.value("lightweight",false)&&!usesAwww(item,prefs)&&prefs.value("transition_type",0)>0&&!prefs.value("reduce_motion",false)){
          fs::create_directories(feedDir());
          auto prior=running();json config=json::object();auto cache=feedDir()/"transitions";fs::create_directories(cache);for(auto& e:fs::directory_iterator(cache)){std::error_code ec;if(fs::file_time_type::clock::now()-fs::last_write_time(e.path(),ec)>std::chrono::minutes(1))fs::remove_all(e.path(),ec);}
          auto token=cache/std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());fs::create_directories(token);
@@ -293,9 +320,9 @@ std::string launch(Item item,json prefs,bool preview,int direction=0) {
                 outputs[name]=process;process["outputs"]=outputs;process["mode"]="single";
                 prefs["monitor_wallpapers"][name]=item.path;
             }
-            prefs["path"]=item.path;writeJson(configDir()/"settings.json",prefs);
+            prefs["path"]=item.path;if(!atLogin)writeJson(configDir()/"settings.json",prefs);
             try{writeJson(stateDir()/"running.json",process);}
-            catch(...){writeJson(configDir()/"settings.json",oldPrefs);throw;}
+            catch(...){if(!atLogin)writeJson(configDir()/"settings.json",oldPrefs);throw;}
             stop(victim,!usesAwww(item,prefs));
             if(!transitionGate.empty()){try{writeJson(transitionGate,{{"time_ns",std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count()}});}catch(const std::exception& e){std::cerr<<"Transition start signal: "<<e.what()<<"\n";}if(prefs.value("caelestia_enabled",false))std::this_thread::sleep_for(std::chrono::milliseconds(prefs.value("transition_duration",700)));}
             syncCaelestia(paletteItem(prefs),prefs,true);
@@ -308,11 +335,22 @@ std::string launch(Item item,json prefs,bool preview,int direction=0) {
         return e.what();
     }
 }
-void init(bool popupOnly=false,bool probeVideos=false,bool interactive=false) {
+void init(bool popupOnly=false,bool probeVideos=false,bool interactive=false,bool session=false) {
     settings=loadSettings();placements=loadPlacements();refreshRunning();
-    carousel=loadCarousel();shortcut=shortcutSettings();renderGpuList=lab::renderGpus();
-    setLanguage(languageIndex(settings.value("language",std::string("it"))));resolveFonts(!popupOnly);
+    if(!session){carousel=loadCarousel();shortcut=shortcutSettings();}
+    if(interactive)startupRegistered=startupEnabled();
+    renderGpuList=lab::renderGpus();
+    setLanguage(languageIndex(settings.value("language",std::string("it"))));if(!session)resolveFonts(!popupOnly);
     auto result=capture({"hyprctl","monitors","-j"});
+    // An XDG session may start while Hyprland is still mapping outputs.
+    for(int attempt=0;session && attempt<32;++attempt){
+        if(!result.empty()){
+            auto rows=json::parse(result[0],nullptr,false);
+            if(rows.is_array() && !parseDisplays(rows).empty())break;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(250));
+        result=capture({"hyprctl","monitors","-j"});
+    }
     if(!result.empty())try {
         auto rows=json::parse(result[0]);displayData=parseDisplays(rows);
         for(auto& d:displayData){
@@ -326,6 +364,7 @@ void init(bool popupOnly=false,bool probeVideos=false,bool interactive=false) {
         displayDraft=displayCanvas(displayData,settings);
     }catch(...){}
     refreshRunning();
+    if(session)return;
     if(popupOnly) {
         std::vector<fs::path> projects;for(auto& path:carousel)projects.emplace_back(path.get<std::string>());if(!activePath.empty()&&std::none_of(projects.begin(),projects.end(),[&](const auto& p){return p==activePath;}))projects.emplace_back(activePath);
         items=scanProjects(projects);
@@ -334,6 +373,37 @@ void init(bool popupOnly=false,bool probeVideos=false,bool interactive=false) {
     }
     resolutions=resolutionFilters(items);
     carouselOrder=carouselItems(carousel,items);
+}
+// XDG starts a short-lived controller. The owned renderer is the only
+// Wallpaper Lab process needed after the session has been restored.
+void restoreSession(){
+    // Hyprland is not a registered OnlyShowIn value. Check the actual session
+    // instead, before querying monitors or reading any project.
+    if(!getenv("HYPRLAND_INSTANCE_SIGNATURE") || !getenv("WAYLAND_DISPLAY") || !startupEnabled())return;
+    init(false,false,false,true);
+    if(monitors.empty())throw std::runtime_error("No active display for wallpaper restore");
+    std::vector<std::pair<int,std::string>> targets;
+    auto saved=settings.value("monitor_wallpapers",json::object());
+    if(settings.value("mode",std::string())=="single" && !saved.empty()){
+        for(size_t n=0;n<monitors.size();++n)
+            if(saved.contains(monitors[n]))targets.emplace_back(n,saved.at(monitors[n]).get<std::string>());
+    }else if(auto path=settings.value("path",std::string());!path.empty()){
+        targets.emplace_back(std::clamp(settings.value("screen",0),0,int(monitors.size())-1),path);
+    }
+    std::vector<fs::path> paths;
+    for(const auto& [screen,path]:targets)if(!path.empty())paths.emplace_back(path);
+    items=scanProjects(paths);
+    // A cross-library preset may require a dependency outside the selected paths.
+    if(std::any_of(items.begin(),items.end(),[](auto& item){return item.type=="preset";}))
+        items=scan(libraryRoots());
+    std::string failure;
+    for(const auto& [screen,path]:targets){
+        auto it=std::find_if(items.begin(),items.end(),[&](auto& item){return item.path==path;});
+        if(it==items.end()){failure="Saved wallpaper is unavailable";continue;}
+        auto result=launch(*it,settings,false,0,screen);
+        if(!result.empty())failure=result;
+    }
+    if(!failure.empty())throw std::runtime_error(failure);
 }
 json describeDisplays(){
     json outputs=json::array();
@@ -430,7 +500,7 @@ int lab_start(int i,int preview){
     if(pending.valid()||catalogScan.valid()||i<0||i>=lab_count())return 0;
     if(!items[i].reason.empty()){errorMessage=items[i].reason;return 0;}
     errorMessage.clear();pendingPreview=preview;
-    pending=std::async(std::launch::async,launch,items[i],settings,(bool)preview,0);return 1;
+    pending=std::async(std::launch::async,launch,items[i],settings,(bool)preview,0,-1);return 1;
 }
 int lab_select(int i){
     if(i<0||i>=lab_count())return pending.valid()?1:0;
@@ -571,11 +641,11 @@ int lab_favorite_change(int i,int direction){return guarded([&]{if(i<0||i>=lab_c
 int lab_next(int direction){
     if(pending.valid())return 0;
     errorMessage.clear();pendingPreview=false;
-    pending=std::async(std::launch::async,launch,Item{},settings,false,direction<0?-1:1);return 1;
+    pending=std::async(std::launch::async,launch,Item{},settings,false,direction<0?-1:1,-1);return 1;
 }
 void lab_refresh(){
     if(pending.valid())return;
-    try{settings=loadSettings();setLanguage(languageIndex(settings.value("language",std::string("it"))));if(appliedFamily!=effectiveFont()||appliedWeight!=settings.value("font_weight",1))resolveFonts();placements=loadPlacements();carousel=loadCarousel();carouselOrder=carouselItems(carousel,items);shortcut=shortcutSettings();refreshRunning();if(!displayDirty)displayDraft=displayCanvas(displayData,settings);}catch(const std::exception& e){errorMessage=e.what();}
+    try{startupRegistered=startupEnabled();settings=loadSettings();setLanguage(languageIndex(settings.value("language",std::string("it"))));if(appliedFamily!=effectiveFont()||appliedWeight!=settings.value("font_weight",1))resolveFonts();placements=loadPlacements();carousel=loadCarousel();carouselOrder=carouselItems(carousel,items);shortcut=shortcutSettings();refreshRunning();if(!displayDirty)displayDraft=displayCanvas(displayData,settings);}catch(const std::exception& e){errorMessage=e.what();}
 }
 static json workshopView;
 void lab_ws_tick(){workshopView=workshop::snapshot();}
@@ -649,11 +719,15 @@ int lab_monitor_count(){return monitors.size();}
 const char* lab_monitor(int i){return monitorLabels.at(i).c_str();}
 int lab_mode(){auto m=settings.value("mode",std::string("span"));return m=="span"?0:m=="mirror"?1:2;}
 int lab_screen(){return std::clamp(settings.value("screen",0),0,std::max(0,(int)monitors.size()-1));}
-int lab_option(const char* key){if(std::string_view(key)=="app_background_preset")return settings.value(LabBackgroundKey(settings.value("ui_design",0)),0);if(std::string_view(key)=="light_theme")return labThemes[settings.value("ui_theme",14)].light;if(std::string_view(key)=="language")return currentLanguage();if(std::string_view(key)=="ui_theme")return settings.value("ui_theme",0);auto it=settings.find(key);if(it==settings.end())return 0;return it->is_boolean()?it->get<bool>():it->is_number_integer()?it->get<int>():0;}
+int lab_option(const char* key){
+    if(std::string_view(key)=="reduce_motion" && settings.value("simple_ui",false))return 1;
+    if(std::string_view(key)=="app_background_preset")return settings.value(LabBackgroundKey(settings.value("ui_design",0)),0);if(std::string_view(key)=="light_theme")return labThemes[settings.value("ui_theme",14)].light;if(std::string_view(key)=="language")return currentLanguage();if(std::string_view(key)=="ui_theme")return settings.value("ui_theme",0);auto it=settings.find(key);if(it==settings.end())return 0;return it->is_boolean()?it->get<bool>():it->is_number_integer()?it->get<int>():0;}
 int lab_set_mode(int mode){return savePreference("mode",mode==0?"span":mode==1?"mirror":"single");}
 int lab_set_screen(int screen){if(screen<0||screen>=(int)monitors.size())return 0;int ok=savePreference("screen",screen);refreshRunning();return ok;}
 int lab_set_option(const char* key,int value){
     std::string k=key;
+    if(k=="render_scale")return (value==50||value==75||value==100)?savePreference(k,value):0;
+    if(k=="simple_ui"||k=="lightweight")return savePreference(k,bool(value));
     if(k=="language"){if(value<0||value>=languageCount())return 0;int ok=savePreference(k,languageCode(value));if(ok)setLanguage(value);return ok;}
     if(k=="switcher_palette")return savePreference(k,LabPaletteForDesign(value,0));
     if(k=="ui_theme"||k=="ui_design")return guarded([&]{
@@ -718,6 +792,11 @@ int lab_record_shortcut(int enabled){
         shortcutCapture=true;
     });
 }
+int lab_autostart(){return startupRegistered;}
+int lab_set_autostart(int enabled){
+    if(getenv("WALLPAPER_LAB_UI_READ_ONLY"))return 0;
+    return guarded([&]{setStartup(enabled);startupRegistered=startupEnabled();});
+}
 int lab_set_shortcut(const char* combo,int enabled){return guarded([&]{configureShortcut(combo,enabled);shortcut=shortcutSettings();});}
 int lab_switcher_preview_active(){
     if(switcherDemoProcess.contains("pid")){int status;if(waitpid(switcherDemoProcess["pid"].get<int>(),&status,WNOHANG)>0)switcherDemoProcess=json();}
@@ -752,6 +831,14 @@ void lab_shutdown(){lab_color_pick_cancel();if(loginStillJob.valid())try{loginSt
 int main(int argc,char**argv) {
     try {
         if(argc>1&&std::string(argv[1])=="--version"){std::cout<<"Wallpaper Lab "<<WALLPAPER_LAB_VERSION<<'\n';return 0;}
+        if(argc==2&&std::string_view(argv[1])=="--session-start"){restoreSession();return 0;}
+        if(argc>1&&std::string_view(argv[1])=="--autostart"){
+            if(argc!=3)throw std::invalid_argument("Usage: --autostart on|off|status");
+            std::string_view action=argv[2];
+            if(action=="on"||action=="off")setStartup(action=="on");
+            else if(action!="status")throw std::invalid_argument("Usage: --autostart on|off|status");
+            std::cout<<json{{"enabled",startupEnabled()}}.dump()<<'\n';return 0;
+        }
         if(argc>1&&std::string(argv[1])=="--status"){auto p=running();bool alive=owned(p);if(p.contains("outputs"))for(auto& [name,child]:p["outputs"].items())alive=alive||owned(child);p["alive"]=alive;std::cout<<p.dump(2)<<'\n';return 0;}
         if(argc>1&&std::string(argv[1])=="--awww-render"){
             if(argc!=5||std::string(argv[2])!="--ready-file")throw std::runtime_error("Invalid awww session arguments");
@@ -776,7 +863,7 @@ int main(int argc,char**argv) {
             auto result=workshop::snapshot();std::cout<<result.dump(2)<<'\n';workshop::shutdown();return result.value("error",std::string()).empty()?0:1;
         }
         if(argc>1&&std::string(argv[1])=="--help") {
-            std::cout<<"Wallpaper Lab - prototype\nUsage: wallpaper-lab [--list | --status | --login ACTION [VALUE] | --login-editor | --integrations | --restore | --stop | --caelestia-source CONNECTOR | --plan ID | --apply ID | --preview ID | --next | --previous | --carousel | --import FILE... | --library-path local|steam DIRECTORY | --favorite ID | --shortcut SUPER+Tab | --shortcut-off | --display-layout | --display-layout-save physical|pixels top|center|bottom|detected]\nLauncher: click a card to apply it and open the live inspector; drag its divider to resize it. Carousel layout is configured in its own section.\n";return 0;
+            std::cout<<"Wallpaper Lab - prototype\nUsage: wallpaper-lab [--list | --status | --autostart on|off|status | --login ACTION [VALUE] | --login-editor | --integrations | --restore | --stop | --caelestia-source CONNECTOR | --plan ID | --apply ID | --preview ID | --next | --previous | --carousel | --import FILE... | --library-path local|steam DIRECTORY | --favorite ID | --shortcut SUPER+Tab | --shortcut-off | --display-layout | --display-layout-save physical|pixels top|center|bottom|detected]\nLauncher: click a card to apply it and open the live inspector; drag its divider to resize it. Carousel layout is configured in its own section.\n";return 0;
         }
         if(argc>1&&std::string(argv[1])=="--switcher-preview"){
             init(true);switcherDemo=true;demoStarted=std::chrono::steady_clock::now();carousel_popup_main();return 0;
@@ -825,7 +912,7 @@ int main(int argc,char**argv) {
                 if(ftruncate(fd,0)||pwrite(fd,record.data(),record.size(),0)!=(ssize_t)record.size())throw std::runtime_error("Cannot record selector owner");return true;
             }
         } windowLock;
-        const std::set<std::string> windowCommands={"--ui-test","--display-settings","--appearance-settings","--language-settings","--login-editor","--integrations","--workshop-ui-test","--workshop"};
+        const std::set<std::string> windowCommands={"--ui-test","--display-settings","--appearance-settings","--language-settings","--playback-settings","--login-editor","--integrations","--workshop-ui-test","--workshop"};
         if((argc==1||windowCommands.contains(argv[1]))&&!windowLock.acquire())return 0;
         init(false,argc>1 && std::string(argv[1])=="--resolutions",argc==1 || windowCommands.contains(argv[1]));
         if(argc>1) {
@@ -911,7 +998,7 @@ int main(int argc,char**argv) {
                 auto error=launch(item,settings,cmd=="--preview");if(!error.empty())throw std::runtime_error(error);
                 if(cmd=="--preview")std::cout<<previewProcess.dump()<<'\n';return 0;
             }
-            if(cmd!="--workshop-ui-test"&&cmd!="--workshop"&&cmd!="--ui-test"&&cmd!="--display-settings"&&cmd!="--appearance-settings"&&cmd!="--language-settings"&&cmd!="--login-editor"&&cmd!="--integrations")throw std::runtime_error("Opzione sconosciuta: "+cmd);
+            if(cmd!="--workshop-ui-test"&&cmd!="--workshop"&&cmd!="--ui-test"&&cmd!="--display-settings"&&cmd!="--appearance-settings"&&cmd!="--language-settings"&&cmd!="--playback-settings"&&cmd!="--login-editor"&&cmd!="--integrations")throw std::runtime_error("Opzione sconosciuta: "+cmd);
         }
         return selector_main(argc,argv);
     }catch(const std::exception&e){std::cerr<<e.what()<<'\n';return 1;}

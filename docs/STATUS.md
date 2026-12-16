@@ -1,7 +1,7 @@
 # Current beta status
 
-Version **0.25.1-beta.1** targets editor performance and Wayland login
-captures. Wallpaper Lab remains in open beta. See the [verification report](../tests/RESULTS.md)
+Version **0.26.0-beta.1** adds opt-in XDG session restore and separate desktop
+and interface resource controls. Wallpaper Lab remains in open beta. See the [verification report](../tests/RESULTS.md)
 for measurements and the limits of the boot tests.
 
 ## Version mapping and release policy
@@ -12,7 +12,8 @@ for measurements and the limits of the boot tests.
 | v1.0.0 | Legacy experimental binary snapshot, formerly mislabeled stable; tag/assets retained and GitHub release reclassified as prerelease |
 | 1.1.0–2.5.1 | Historical development labels used in commits and test reports |
 | 0.25.0-beta.1 | Consolidated beta including those development features |
-| **0.25.1-beta.1** | On-demand thumbnails, lower idle load and corrected hidden capture geometry |
+| 0.25.1-beta.1 | On-demand thumbnails, lower idle load and corrected hidden capture geometry |
+| **0.26.0-beta.1** | Optional wallpaper-only startup, internal scaling and lightweight modes |
 
 The executable, build manifest, installer, full source archive and release tag
 use the same complete version. Subsequent releases use `0.x.y-beta.N` and GitHub's

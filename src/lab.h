@@ -194,6 +194,8 @@ int lab_set_screen(int screen);
 int lab_set_option(const char *key,int value);
 const char *lab_shortcut(void);
 int lab_shortcut_enabled(void);
+int lab_autostart(void);
+int lab_set_autostart(int enabled);
 int lab_record_shortcut(int enabled);
 int lab_set_shortcut(const char *combo,int enabled);
 int lab_popup_poll(int *steps,int *released);

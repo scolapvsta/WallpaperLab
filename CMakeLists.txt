@@ -167,3 +167,5 @@ add_test(NAME astronaut-presets COMMAND astronaut-presets-test)
 
 add_test(NAME release-version COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/tests/release_version_test.py" "$<TARGET_FILE:wallpaper-lab>")
 set_tests_properties(release-version PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=${ENGINE_BUILD}/output:${CMAKE_CURRENT_SOURCE_DIR}/local/sysroot/usr/lib")
+add_test(NAME session-settings COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/tests/session_settings_test.py" "$<TARGET_FILE:wallpaper-lab>")
+set_tests_properties(session-settings PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=${ENGINE_BUILD}/output:${CMAKE_CURRENT_SOURCE_DIR}/local/sysroot/usr/lib")

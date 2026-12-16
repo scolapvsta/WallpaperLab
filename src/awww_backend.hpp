@@ -34,7 +34,7 @@ inline std::vector<std::string> awwwArgs(const Item& item,const json& prefs,cons
  }
  std::vector<std::string> args={"awww","img",awwwImage(item).string(),"--outputs",outputs,"--transition-type",awwwTransitions[std::clamp(prefs.value("awww_transition",12),0,13)],"--transition-step",std::to_string(std::clamp(prefs.value("awww_step",2),1,100)),"--transition-duration",std::to_string(std::clamp(prefs.value("awww_duration",2000),100,10000)/1000.),"--transition-fps",std::to_string(std::clamp(prefs.value("awww_fps",144),1,240)),"--transition-pos",position,"--transition-angle",std::to_string(std::clamp(prefs.value("awww_angle",45),0,360))};
  if(prefs.value("awww_invert_y",true))args.push_back("--invert-y");
- if(prefs.value("reduce_motion",false)){auto effect=std::find(args.begin(),args.end(),"--transition-type");*(effect+1)="none";}
+ if(prefs.value("reduce_motion",false)||prefs.value("lightweight",false)){auto effect=std::find(args.begin(),args.end(),"--transition-type");*(effect+1)="none";}
  return args;
 }
 inline json importAwwwHook(const std::string& hook){

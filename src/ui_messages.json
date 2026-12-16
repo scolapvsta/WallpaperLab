@@ -182,5 +182,13 @@
   "Invalid login preset": "Preset non valido.",
   "Preset wallpaper is unavailable": "Lo sfondo del preset non è disponibile nella libreria.",
   "Login blur shader linking failed": "Operazione non riuscita. Dettagli nel registro.",
-  "Login blur framebuffer unavailable": "Operazione non riuscita. Dettagli nel registro."
+  "Login blur framebuffer unavailable": "Operazione non riuscita. Dettagli nel registro.",
+  "Invalid home directory": "Operazione non riuscita. Dettagli nel registro.",
+  "Unsupported launcher path": "Operazione non riuscita. Dettagli nel registro.",
+  "An unrelated or edited autostart entry already exists": "Operazione non riuscita. Dettagli nel registro.",
+  "Install the Wallpaper Lab launcher before enabling autostart": "Operazione non riuscita. Dettagli nel registro.",
+  "Cannot create autostart entry": "Operazione non riuscita. Dettagli nel registro.",
+  "Cannot publish autostart entry": "Operazione non riuscita. Dettagli nel registro.",
+  "Invalid render scale": "Operazione non riuscita. Dettagli nel registro.",
+  "No active display for wallpaper restore": "Operazione non riuscita. Dettagli nel registro."
 }

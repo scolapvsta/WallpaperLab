@@ -12,7 +12,7 @@ static Color ThemeHex(unsigned int rgb){return (Color){rgb>>16,(rgb>>8)&255,rgb&
 #include "pixel_ui.h"
 static void ApplyTheme(void){
  themeId=lab_option(themeDesignOverride>=0?"switcher_palette":"ui_theme");if(themeId<0||themeId>=LAB_THEME_COUNT)themeId=0;LabTheme resolved=LabResolvedPalette(themeId,labThemes[themeId].light);const LabTheme* t=&resolved;
- uiSurfaceAlpha=1-Clamp(themeTransparencyPreview>=0?themeTransparencyPreview:lab_option("window_transparency"),0,30)/100.f;
+ uiSurfaceAlpha=lab_option("simple_ui")?1:1-Clamp(themeTransparencyPreview>=0?themeTransparencyPreview:lab_option("window_transparency"),0,30)/100.f;
  AppTheme.bg=ThemeHex(t->bg);surface=ThemeHex(t->surface);AppTheme.text=ThemeHex(t->text);muted=ThemeHex(t->muted);AppTheme.border=ThemeHex(t->accent);themeRoundness=StrawberryTheme()?1.7f:t->radius;
  if(!StrawberryTheme()&&t->effect==7&&!lab_option("reduce_motion"))AppTheme.border=ColorFromHSV(IsWindowReady()?fmodf(GetTime()*10,360):215,.55f,1);
  control=ColorLerp(surface,AppTheme.text,t->light?.055f:.055f);controlHover=ColorLerp(surface,AppTheme.border,t->light?.13f:.19f);lineColor=ColorLerp(surface,AppTheme.text,t->light?.19f:.16f);
@@ -92,6 +92,11 @@ static void DrawBackgroundPreview(Rectangle r){
  ThemePanel(r,.1f,8,control);DrawTexturePro(backgroundPreview.texture,(Rectangle){0,0,320,-180},(Rectangle){r.x+2,r.y+2,r.width-4,r.height-4},(Vector2){0},0,WHITE);
 }
 static void DrawBackdrop(int width,int height){
+ if(lab_option("simple_ui")){
+  if(cyberCity.id){UnloadRenderTexture(cyberCity);cyberCity=(RenderTexture2D){0};}
+  if(appBackgroundTexture.id){UnloadTexture(appBackgroundTexture);appBackgroundTexture=(Texture2D){0};appBackgroundLoaded[0]=0;}
+  return; // ClearBackground already supplied the theme color.
+ }
  if(DrawAppBackground(width,height))return;
  if(CyberTheme()){CyberBackdrop(width,height);return;}
  if(PixelTheme()){PixelBackdrop(width,height);return;}

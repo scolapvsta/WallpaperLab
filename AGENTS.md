@@ -6,6 +6,10 @@
   native linux-wallpaperengine renderer in a separate, customizable application.
 - Ship one application executable, `wallpaper-lab`. Its `--render` mode links the
   engine library directly; it must not launch upstream application executables.
+- Treat low CPU, GPU, RAM, graphics memory and disk usage as ongoing project
+  priorities on high-end and low-end systems alike. Prefer on-demand work,
+  bounded caches and idle throttling. Measure the selector and renderer
+  separately and record workload and quality settings with performance claims.
 - Preserve all four selector layouts and their animation behavior. Distinguish
   Workshop thumbnail previews from full scene rendering. Describe desktop
   transitions and project compatibility only to the extent implemented and tested.

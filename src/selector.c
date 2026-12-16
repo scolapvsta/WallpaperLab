@@ -751,8 +751,8 @@ int carousel_popup_main(void) {
     const char* captureDir=getenv("WALLPAPER_LAB_POPUP_CAPTURE");
     // Capture-only hidden surfaces allow graphical checks without desktop input.
     unsigned int captureFlags=captureDir&&getenv("WALLPAPER_LAB_POPUP_HIDDEN")?FLAG_WINDOW_HIDDEN:0;
-    SetConfigFlags(FLAG_WINDOW_UNDECORATED|FLAG_WINDOW_TRANSPARENT|FLAG_MSAA_4X_HINT|captureFlags);
-    InitWindow(frame.width,frame.height,"Wallpaper Lab Carousel");SetAppIcon();InitBackdrop();SetExitKey(KEY_NULL);SetTargetFPS(120);
+    SetConfigFlags(FLAG_WINDOW_UNDECORATED|FLAG_WINDOW_TRANSPARENT|(lab_option("simple_ui")?0:FLAG_MSAA_4X_HINT)|captureFlags);
+    InitWindow(frame.width,frame.height,"Wallpaper Lab Carousel");SetAppIcon();InitBackdrop();SetExitKey(KEY_NULL);SetTargetFPS(lab_option("simple_ui")?45:120);
     InitPopupImages();
     RenderTexture2D panel=LoadRenderTexture(layout.width,layout.height);
     RenderTexture2D canvas=LoadRenderTexture(frame.width,frame.height);

@@ -29,6 +29,8 @@ int engineMain(int argc,char**argv,const std::string& ready) {
         // The layout is an immutable snapshot passed only to this renderer.
         nlohmann::json owner;std::vector<char*> engineArgs={argv[0]};std::string layout,position,profileFile,liveFile,project,feed;
         unsetenv("WALLPAPER_LAB_HIDDEN_RENDER");
+        unsetenv("WALLPAPER_LAB_RENDER_SCALE");
+        unsetenv("WALLPAPER_LAB_LIGHTWEIGHT");
         for(int i=1;i<argc;i++){
             // DRI_PRIME must be set before EGL/Vulkan initialize; child processes inherit it.
             if(std::string(argv[i])=="--lab-owner"){if(++i>=argc)throw std::runtime_error("Missing renderer owner");owner=nlohmann::json::parse(argv[i]);if(!ownerAlive(owner))throw std::runtime_error("Renderer owner is no longer alive");
@@ -37,6 +39,12 @@ int engineMain(int argc,char**argv,const std::string& ready) {
                 int parent=std::stoi(argv[i]);
                 if(parent<=1||prctl(PR_SET_PDEATHSIG,SIGTERM)||getppid()!=parent)throw std::runtime_error("Renderer owner is no longer alive");
             }else if(std::string(argv[i])=="--lab-hidden"){setenv("WALLPAPER_LAB_HIDDEN_RENDER","1",1);
+            }else if(std::string(argv[i])=="--lab-lightweight"){
+                setenv("WALLPAPER_LAB_LIGHTWEIGHT","1",1);
+            }else if(std::string(argv[i])=="--lab-scale"){
+                if(++i>=argc || (std::string_view(argv[i])!="50" && std::string_view(argv[i])!="75"))
+                    throw std::runtime_error("Invalid render scale");
+                setenv("WALLPAPER_LAB_RENDER_SCALE",argv[i],1);
             }else if(std::string(argv[i])=="--lab-gpu"){if(++i>=argc)throw std::runtime_error("GPU mancante");setenv("DRI_PRIME",argv[i],1);
             }else if(std::string(argv[i])=="--lab-transition"){if(++i>=argc)throw std::runtime_error("Transizione mancante");setenv("WALLPAPER_LAB_TRANSITION",argv[i],1);
             }else if(std::string(argv[i])=="--lab-layout"){

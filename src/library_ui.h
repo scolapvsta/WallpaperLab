@@ -294,6 +294,14 @@ static void SettingsBody(Rectangle area){
     settingsScrollDraw=SmoothScroll(settingsScrollDraw,settingsScroll);BeginScissorMode(body.x,body.y,body.width,body.height);y=body.y+6-settingsScrollDraw;
     if(settingsTab==0)y+=DisplayEditor(x,y,w);
     else if(settingsTab==1){
+        int light=lab_option("lightweight");
+        int energy=BoolChoice(120,x,&y,w,lab_tr("Risparmio GPU"),light);
+        if(energy!=light && lab_set_option("lightweight",energy))light=energy;
+        y+=TextLines(lab_tr("Fino a 30 FPS, senza particelle, transizioni o effetti reattivi."),x,y,w,13,3,muted)+10;
+        const char* scales[]={"100%","75%","50%"};
+        int scale=lab_option("render_scale"),index=scale==50?2:scale==75?1:0;
+        int target=Choice(121,x,&y,w,lab_tr("Risoluzione interna"),scales,3,index);
+        if(index!=target)lab_set_option("render_scale",target==2?50:target==1?75:100);
         const char* backends[]={lab_tr("Motore integrato"),"awww"};int backend=lab_option("wallpaper_backend"),chosen=Choice(82,x,&y,w,lab_tr("Motore per immagini locali"),backends,2,backend);if(chosen!=backend)lab_set_option("wallpaper_backend",chosen);
         if(Button((Rectangle){x,y,w,34},lab_tr("Importa da Caelestia CLI"),false,!applying)){if(!lab_import_awww())snprintf(notice,sizeof(notice),"%s",lab_error());}y+=43;
         if(lab_option("wallpaper_backend")==1){
@@ -306,8 +314,14 @@ static void SettingsBody(Rectangle area){
         if(lab_gpu_count()>1){const char* gpus[9]={lab_tr("Automatica")};int count=1;for(int i=0;i<lab_gpu_count()&&count<9;i++)gpus[count++]=lab_gpu_name(i);int gpu=lab_gpu_selected();next=Choice(17,x,&y,w,lab_tr("GPU di rendering"),gpus,count,gpu);if(next!=gpu)lab_set_gpu(next);}
         const char* keys[]={"muted","disable_audio_processing","disable_mouse","disable_parallax","disable_particles"};
         const char* labels[]={lab_tr("Audio dello sfondo"),lab_tr("Reazione alla musica"),lab_tr("Interazione con il mouse"),lab_tr("Parallasse"),lab_tr("Particelle")};
-        for(int i=0;i<5;i++){int current=!lab_option(keys[i]),value=BoolChoice(11+i,x,&y,w,labels[i],current);if(current!=value)lab_set_option(keys[i],!value);}
-        y+=TextLines(lab_tr("Audio aggiornato subito · altre opzioni al prossimo Applica"),x,y+8,w,14,3,muted)+20;
+        for(int i=0;i<5;i++){
+            choiceEnabled=!light || i==0;
+            int current=choiceEnabled && !lab_option(keys[i]);
+            int value=BoolChoice(11+i,x,&y,w,labels[i],current);
+            if(current!=value)lab_set_option(keys[i],!value);
+        }
+        choiceEnabled=true;
+
     }else if(settingsTab==2){
         TransitionControls(x,&y,w);y+=20;
         if(lab_option("wallpaper_backend")==1){
@@ -345,7 +359,17 @@ static void SettingsBody(Rectangle area){
         y+=TextLines(lab_tr("Il colore dello switcher si configura separatamente."),x,y+8,w,14,3,muted)+22;
     }else if(settingsTab==4){
         const char* languages[32];for(int i=0;i<lab_language_count();i++)languages[i]=lab_language_name(i);int current=lab_option("language");languageControl=(Rectangle){x+w-fminf(292,w*.6f),y,fminf(292,w*.6f),34};int value=Choice(40,x,&y,w,lab_tr("Lingua"),languages,lab_language_count(),current);languageMenu=choiceOpen==40;if(current!=value)lab_set_option("language",value);
+        current=lab_autostart();
+        value=BoolChoice(122,x,&y,w,lab_tr("Ripristina lo sfondo all’accesso"),current);
+        if(current!=value && !lab_set_autostart(value))snprintf(notice,sizeof(notice),"%s",lab_error());
+        y+=TextLines(lab_tr("Avvia solo lo sfondo, senza aprire la libreria."),x,y,w,13,3,muted)+10;
+        current=lab_option("simple_ui");
+        value=BoolChoice(123,x,&y,w,lab_tr("Interfaccia leggera"),current);
+        if(current!=value)lab_set_option("simple_ui",value);
+        y+=TextLines(lab_tr("Sfondo uniforme, miniature statiche e meno animazioni."),x,y,w,13,3,muted)+8;
+        choiceEnabled=!lab_option("simple_ui");
         current=lab_option("reduce_motion");value=BoolChoice(41,x,&y,w,lab_tr("Riduci animazioni"),current);if(current!=value)lab_set_option("reduce_motion",value);
+        choiceEnabled=true;
         const char* logic[]={lab_tr("Tutti i criteri (AND)"),lab_tr("Almeno un criterio (OR)")};current=lab_option("filter_any");value=Choice(42,x,&y,w,lab_tr("Filtri della libreria"),logic,2,current);if(current!=value)lab_set_option("filter_any",value);
         y+=TextLines("Ctrl + L",x,y+12,w,15,2,muted)+12;
         y+=TextLines(lab_tr("Cerca subito · Ctrl+A seleziona · Ctrl+C copia · Ctrl+V incolla"),x,y,w,14,3,muted)+24;
@@ -552,15 +576,15 @@ static void Inspector(Rectangle area){
     detailScrollDraw=SmoothScroll(detailScrollDraw,detailScroll);
     BeginScissorMode(body.x,body.y,body.width,body.height);int y=body.y+4-detailScrollDraw;
     Rectangle preview={x,y,w,previewHeight};inspectorPreviewRect=preview;ThemePanel(preview,0.04f,8,control);
-    if(liveItem!=i){if(liveTexture.id)UnloadTexture(liveTexture);liveTexture=(Texture2D){0};liveItem=i;liveLastFrame=0;}
+    if(liveItem!=i || (liveTexture.id && lab_option("simple_ui"))){if(liveTexture.id)UnloadTexture(liveTexture);liveTexture=(Texture2D){0};liveItem=i;liveLastFrame=0;}
     static unsigned char livePixels[640*360*3];int fw=0,fh=0;
-    if((!uiSmoke||getenv("WALLPAPER_LAB_TEST_APPLY"))&&lab_live_frame(i,livePixels,sizeof(livePixels),&fw,&fh)){
+    if(!lab_option("simple_ui")&&(!uiSmoke||getenv("WALLPAPER_LAB_TEST_APPLY"))&&lab_live_frame(i,livePixels,sizeof(livePixels),&fw,&fh)){
         if(liveTexture.id&&(liveTexture.width!=fw||liveTexture.height!=fh)){UnloadTexture(liveTexture);liveTexture=(Texture2D){0};}
         if(!liveTexture.id){Image frame={livePixels,fw,fh,1,PIXELFORMAT_UNCOMPRESSED_R8G8B8};liveTexture=LoadTextureFromImage(frame);SetTextureFilter(liveTexture,TEXTURE_FILTER_BILINEAR);}else UpdateTexture(liveTexture,livePixels);
         liveLastFrame=GetTime();
     }
     if(liveTexture.id&&GetTime()-liveLastFrame<3)Cover(liveTexture,preview,false);
-    else if(lab_uses_awww(i)&&ThumbnailReady(i))Cover(wallpapers[i].texture,preview,false);
+    else if((lab_option("simple_ui")||lab_uses_awww(i))&&ThumbnailReady(i))Cover(wallpapers[i].texture,preview,false);
     else{Icon(UI_LIVE,(Vector2){preview.x+preview.width/2,preview.y+preview.height/2-12},muted,false);const char* state=*lab_reason(i)?lab_tr("Scena non supportata"):applying?lab_tr("Caricamento scena..."):lab_tr("In attesa della scena live");UiText(state,preview.x+12,preview.y+preview.height/2+14,14,muted);}
     const char* badge=lab_screen()<lab_monitor_count()?TextFormat("%s · %s",lab_tr("ATTIVO"),lab_monitor_name(lab_screen())):lab_tr("ATTIVO");
     ThemePanel((Rectangle){x+8,y+8,UiMeasure(badge,12)+24,24},0.3f,6,Fade(BLACK,0.7f));UiText(badge,x+20,y+14,12,WHITE);
@@ -702,11 +726,12 @@ static void CommitLibraryScan(pthread_t* loaders){
 int selector_main(int argc,char**argv){
     LoadDefaultConfig();ParseConfigFile();g_base_thumb_size=420;g_max_threads=4;g_max_fps=90;
     SetTraceLogLevel(LOG_WARNING);LoadWallpapers(NULL);
-    SetConfigFlags(FLAG_WINDOW_RESIZABLE|(lab_option("window_transparency")?0:FLAG_MSAA_4X_HINT)|FLAG_WINDOW_TRANSPARENT|(getenv("WALLPAPER_LAB_UI_HIDDEN")?FLAG_WINDOW_HIDDEN:0));InitWindow(1440,900,"Wallpaper Lab");SetAppIcon();SetWindowMinSize(1000,720);SetExitKey(KEY_NULL);SetTargetFPS(g_max_fps);
+    SetConfigFlags(FLAG_WINDOW_RESIZABLE|((lab_option("window_transparency")||lab_option("simple_ui"))?0:FLAG_MSAA_4X_HINT)|FLAG_WINDOW_TRANSPARENT|(getenv("WALLPAPER_LAB_UI_HIDDEN")?FLAG_WINDOW_HIDDEN:0));InitWindow(1440,900,"Wallpaper Lab");SetAppIcon();SetWindowMinSize(1000,720);SetExitKey(KEY_NULL);SetTargetFPS(g_max_fps);
     InitBackdrop();InitIconAtlas();
     selected_index=lab_current();detailOpen=false;
     if(argc>1&&!strcmp(argv[1],"--display-settings")){settingsOpen=true;settingsTab=0;}
     if(argc>1&&!strcmp(argv[1],"--appearance-settings")){settingsOpen=true;settingsTab=3;}
+    if(argc>1&&!strcmp(argv[1],"--playback-settings")){settingsOpen=true;settingsTab=1;}
     if(argc>1&&!strcmp(argv[1],"--language-settings")){settingsOpen=true;settingsTab=4;}
     bool integrationEntry=argc>1&&!strcmp(argv[1],"--integrations");
     if(argc>1&&!strcmp(argv[1],"--login-editor")){if(lab_login_enabled())ChangePage(5);else{settingsOpen=true;settingsTab=7;}}
@@ -725,7 +750,10 @@ int selector_main(int argc,char**argv){
            transitionPreview || switcherPreview || animationCustomize || isSearching ||
            loginSearching || loginEditing>=0 || outstanding || uiTest)
             activeUntil=GetTime()+1.25;
-        SetTargetFPS(GetTime()<activeUntil ? g_max_fps : IsWindowFocused() ? 30 : 12);
+        bool simple=lab_option("simple_ui");
+        int activeFPS=simple?45:g_max_fps;
+        int idleFPS=simple?(IsWindowFocused()?12:6):(IsWindowFocused()?30:12);
+        SetTargetFPS(GetTime()<activeUntil?activeFPS:idleFPS);
         lab_login_poll();
         if(integrationEntry){integrationEntry=false;if(IntegrationsEnabled())ChangePage(4);}
         if(page==5&&!lab_login_enabled())ChangePage(0);
@@ -788,7 +816,7 @@ int selector_main(int argc,char**argv){
         detailWidth=lab_option("reduce_motion")?target:Lerp(detailWidth,target,1-expf(-dt*21));if(fabsf(detailWidth-target)<0.5f)detailWidth=target;
         int top=page==1?252:headerHeight;
         Rectangle content={filterWidth,top,fmaxf(100,sw-detailWidth-filterWidth),sh-top-statusHeight};
-        UploadImages();LoginTrimTextures();if(page==5)LoginPaletteUpdate();int transparency=uiSliderDrag==0?roundf(opacityDraft*100):lab_option("window_transparency");uiCanvasActive=transparency>0;
+        UploadImages();LoginTrimTextures();if(page==5)LoginPaletteUpdate();int transparency=uiSliderDrag==0?roundf(opacityDraft*100):lab_option("window_transparency");uiCanvasActive=!simple && transparency>0;
         if(!uiCanvasActive&&uiCanvas.id){UnloadRenderTexture(uiCanvas);uiCanvas=(RenderTexture2D){0};}
         if(uiCanvasActive&&(uiCanvas.texture.width!=sw||uiCanvas.texture.height!=sh)){if(uiCanvas.id)UnloadRenderTexture(uiCanvas);uiCanvas=LoadRenderTexture(sw,sh);}
         BeginDrawing();if(uiCanvasActive)BeginTextureMode(uiCanvas);rlSetBlendFactorsSeparate(RL_SRC_ALPHA,RL_ONE_MINUS_SRC_ALPHA,RL_ONE,RL_ONE_MINUS_SRC_ALPHA,RL_FUNC_ADD,RL_FUNC_ADD);BeginBlendMode(BLEND_CUSTOM_SEPARATE);ClearBackground(uiCanvasActive?BLANK:AppTheme.bg);DrawBackdrop(sw,sh);
@@ -801,7 +829,7 @@ int selector_main(int argc,char**argv){
         }
         if(filterWidth>1)ThemePanel((Rectangle){filterWidth-2,top+(sh-top-statusHeight)/2-24,4,48},1,8,filterResizing?AppTheme.border:muted);
         if(detailWidth>1){float dx=sw-detailWidth;ThemePanel((Rectangle){dx-2,top+(sh-top-statusHeight)/2-24,4,48},1,8,detailResizing?AppTheme.border:muted);}
-        Header(sw,top,count);StatusBar(sw,sh);if(CyberTheme())CyberInterfaceFX(sw,sh);ThemeWindowTrim(sw,sh);Modals(sw,sh);TransitionPreview();SwitcherPreview();AnimationCustomization();ChoiceOverlay();EndBlendMode();if(uiCanvasActive){EndTextureMode();ClearBackground(BLANK);BeginBlendMode(BLEND_ALPHA_PREMULTIPLY);DrawTexturePro(uiCanvas.texture,(Rectangle){0,0,sw,-sh},(Rectangle){0,0,sw,sh},(Vector2){0},0,WHITE);EndBlendMode();}EndDrawing();
+        Header(sw,top,count);StatusBar(sw,sh);if(!simple){if(CyberTheme())CyberInterfaceFX(sw,sh);ThemeWindowTrim(sw,sh);}Modals(sw,sh);TransitionPreview();SwitcherPreview();AnimationCustomization();ChoiceOverlay();EndBlendMode();if(uiCanvasActive){EndTextureMode();ClearBackground(BLANK);BeginBlendMode(BLEND_ALPHA_PREMULTIPLY);DrawTexturePro(uiCanvas.texture,(Rectangle){0,0,sw,-sh},(Rectangle){0,0,sw,sh},(Vector2){0},0,WHITE);EndBlendMode();}EndDrawing();
         // Capture the application's framebuffer, independent of desktop occlusion.
         const char* captureDirectory=getenv("WALLPAPER_LAB_UI_CAPTURE");if(captureDirectory){
             static int capturedLanguage=-1;int language=lab_option("language");

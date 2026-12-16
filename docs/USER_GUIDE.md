@@ -1,11 +1,49 @@
 # Wallpaper Lab user guide
 
-This guide describes **0.25.0-beta.1**, a pre-1.0 testing release. See
+This guide describes **0.26.0-beta.1**, a pre-1.0 testing release. See
 [beta status and known issues](STATUS.md) for verified scope and current limits.
 
 For installation, updates, rollback and removal, see the [installation guide](BETA.md).
 The current release targets Arch Linux x86_64 with Hyprland. Project compatibility
 depends on the features used by each wallpaper.
+
+## Session start and resource settings
+
+In **Settings → General**, turn on **Restore wallpaper at sign-in** after
+applying a wallpaper. At the next Hyprland sign-in a short-lived controller
+loads the saved selection for connected displays and exits. The desktop
+renderer stays active without an open library, tray app or polling service.
+For separate wallpapers the controller starts one renderer per assigned output.
+Missing or disconnected outputs keep their saved assignments. Repeated starts
+skip running wallpapers. Turning the option off leaves the current session alone.
+
+This feature requires a session that runs XDG autostart entries, the installed
+user launcher and accessible project files. It leaves boot, the login greeter,
+Hyprland configuration and shortcuts unchanged. The managed file lives at
+`$XDG_CONFIG_HOME/autostart/wallpaper-lab.desktop`, normally under `~/.config`.
+The app will not overwrite a custom or edited entry. Before disabling it, the
+app saves the entry in its configuration backup directory. If a custom entry
+or startup script already starts the renderer, keep just one method enabled.
+The equivalent commands are `wallpaper-lab --autostart status`, `--autostart on`
+and `--autostart off`. Manual `--restore` still works independently.
+
+| Setting | Default | Effect |
+| --- | --- | --- |
+| General → Lightweight interface | Off | Uses a solid background, removes transparency and decorative overlays, replaces live inspector readback with a thumbnail and reduces motion. Targets 45 FPS during input, 12 at rest and 6 when unfocused. Window antialiasing changes on reopen. |
+| Playback → GPU power saving | Off | Caps the integrated renderer at 30 FPS while respecting lower limits. Disables multisampling, bloom, particles, parallax, mouse input, audio analysis and desktop transitions. Audio playback follows your mute preference. |
+| Playback → Internal resolution | 100% | Scales each dimension of the main scene and layer targets, web viewport or video output. At 75% they have about 56% of the original pixels, at 50% about 25%. Monitor resolution stays unchanged. |
+
+For a slower GPU, start at 75% with power saving enabled. Switch to 50% for
+heavier projects. For sharper text or fine detail, use 100% and keep the FPS
+limit. Reapply the wallpaper after changing playback settings. Disabling power
+saving restores your saved choices. The two lightweight modes are independent.
+The lightweight interface can be used without changing desktop animations.
+
+Web pages may rearrange responsive content at lower sizes. Some effects use
+fixed-size shader buffers or project-specific animation code. Source textures
+and video decoding can still use their original resolution. The optional awww
+backend skips transitions under GPU power saving but controls its own rendering.
+The login editor and sign-in wallpaper retain their own render settings.
 
 ## Local image backend: awww
 

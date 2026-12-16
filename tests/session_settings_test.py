@@ -1,0 +1,99 @@
+"""Offline checks for opt-in session restore and reversible resource choices."""
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+app = Path(sys.argv[1]).resolve()
+
+with tempfile.TemporaryDirectory(prefix='wallpaper-lab-session-') as tmp:
+    root = Path(tmp)
+    home = root / 'test user'
+    config = root / 'config'
+    library = root / 'library'
+    project = library / 'one'
+    project.mkdir(parents=True)
+    (project / 'project.json').write_text(json.dumps({
+        'type': 'web', 'file': 'index.html', 'lab_origin': 'local',
+    }))
+    (project / 'index.html').write_text('<body>fixture</body>')
+    launcher = home / '.local/bin/wallpaper-lab'
+    launcher.parent.mkdir(parents=True)
+    fake = root / 'hyprctl'
+    fake.write_text("""#!/bin/sh
+echo '[{"name":"TEST","width":1600,"height":900,"focused":true}]'
+""")
+    fake.chmod(0o755)
+    env = os.environ | dict(HOME=str(home), PATH=str(root)+':'+os.environ['PATH'],
+        XDG_CONFIG_HOME=str(config), XDG_STATE_HOME=str(root / 'state'),
+        XDG_CACHE_HOME=str(root / 'cache'), XDG_DATA_HOME=str(root / 'data'),
+        WALLPAPER_LAB_LIBRARY=str(library))
+
+    def run(*args, ok=True):
+        result = subprocess.run([app, *args], env=env, capture_output=True, text=True, timeout=15)
+        assert (result.returncode == 0) == ok, (args, result.stderr)
+        return result.stdout
+
+    def toggle(action):
+        return json.loads(run('--autostart', action))['enabled']
+
+    entry = config / 'autostart/wallpaper-lab.desktop'
+    assert not toggle('status')
+    run('--session-start')
+    run('--autostart', 'on', ok=False)
+    assert not entry.exists()
+    launcher.symlink_to(app)
+    assert toggle('on') and toggle('status')
+    original = entry.read_bytes()
+    assert f'Exec="{launcher}" --session-start\n' in original.decode()
+    assert toggle('on') and entry.read_bytes() == original
+    if shutil.which('desktop-file-validate'):
+        subprocess.run(['desktop-file-validate', entry], check=True, env=env)
+    run('--session-start')  # Empty profile must not open a window or start a renderer.
+    assert not (root / 'state/wallpaper-lab/running.json').exists()
+    assert not toggle('off') and not entry.exists()
+    assert not toggle('off')
+    backups = list((root / 'state/wallpaper-lab/backups').rglob(entry.name))
+    assert len(backups) == 1 and backups[0].read_bytes() == original
+    entry.write_text('user-managed')
+    for action in ['on', 'off']:
+        run('--autostart', action, ok=False)
+        assert entry.read_text() == 'user-managed'
+    entry.unlink()
+    entry.symlink_to(backups[0])
+    run('--autostart', 'on', ok=False)
+    assert entry.is_symlink() and backups[0].read_bytes() == original
+    prefs = config / 'wallpaper-lab/settings.json'
+    prefs.parent.mkdir(exist_ok=True, parents=True)
+    prefs.write_text(json.dumps(dict(fps=90, muted=False, disable_mouse=False,
+        disable_parallax=False, disable_particles=False, disable_audio_processing=False)))
+
+    def plan():
+        return json.loads(run('--plan', 'one'))
+
+    before = plan()
+    assert '--lab-lightweight' not in before and '--lab-scale' not in before
+    for key in ['simple_ui', 'lightweight']:
+        run('--ui-option', key, '1')
+    for scale in [50, 75]:
+        run('--ui-option', 'render_scale', str(scale))
+        args = plan()
+        assert args[args.index('--lab-scale') + 1] == str(scale)
+        assert args[args.index('--fps') + 1] == '30'
+        assert args[args.index('--volume') + 1] == '100'
+        assert {'--lab-lightweight', '--no-audio-processing', '--disable-mouse',
+                '--disable-parallax', '--disable-particles'}.issubset(args)
+    run('--ui-option', 'render_scale', '0', ok=False)
+    assert json.loads(prefs.read_text())['render_scale'] == 75
+    run('--ui-option', 'render_scale', '100')
+    run('--ui-option', 'lightweight', '0')
+    assert plan() == before  # Simple UI alone must not alter rendering.
+    run('--ui-option', 'lightweight', '1')
+    run('--ui-option', 'fps', '15')
+    args = plan()
+    assert args[args.index('--fps') + 1] == '15'
+    assert not (root / 'state/wallpaper-lab/running.json').exists()
+    print('Opt-in session and resource settings passed')

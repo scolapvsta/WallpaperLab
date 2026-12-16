@@ -75,6 +75,10 @@ json loadSettings() {
     prefs["awww_duration"]=std::clamp(prefs.value("awww_duration",2000),100,10000);
     if(!prefs.contains("awww_invert_y"))prefs["awww_invert_y"]=true;
     if(!prefs.contains("wallpaper_post_hook_enabled"))prefs["wallpaper_post_hook_enabled"]=false;
+    for(auto key:{"lightweight","simple_ui"})
+        if(!prefs.contains(key)||!prefs[key].is_boolean())prefs[key]=false;
+    if(!prefs.contains("render_scale") || !prefs["render_scale"].is_number_integer() ||
+       (prefs["render_scale"]!=50 && prefs["render_scale"]!=75))prefs["render_scale"]=100;
     if(!prefs.contains("carousel_persistent"))prefs["carousel_persistent"]=false;
     int pageSize=prefs.value("page_size",100);prefs["page_size"]=pageSize<=50?50:pageSize<=100?100:200;
     return prefs;
