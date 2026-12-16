@@ -263,17 +263,22 @@ static bool InspectorSection(int,int,int*,int,const char*);
 static int ActiveResolutionCodes(int*);
 static void FiltersPanel(Rectangle);
 #include "color_picker.h"
+static bool RenderResolutionChoice(int item,bool login,int x,int* y,int w){
+    const char* labels[64];int selected=0;
+    int scope=login?2:item>=0;
+    bool changed=false;
+    for(int ratios=1;ratios>=0;--ratios){
+        int count=lab_render_sizes(item,login,ratios,labels,64,&selected);
+        if(!count)break;
+        int id=ratios?128+scope:login?131:124+scope;
+        int next=Choice(id,x,y,w,ratios?lab_tr("Formato dello schermo"):lab_tr("Risoluzione interna"),labels,count,selected);
+        if(next!=selected&&lab_set_render_size(item,login,ratios,next))changed=true;
+    }
+    return changed;
+}
 #include "login_ui.h"
 #include "integrations_ui.h"
 #include "resolution_picker.h"
-static bool RenderResolutionChoice(int item,int x,int* y,int w){
-    const char* labels[64];int selected=0;
-    const int count=lab_render_sizes(item,labels,64,&selected);
-    if(!count)return false;
-    int next=Choice(item<0?124:125,x,y,w,lab_tr("Risoluzione interna"),labels,count,selected);
-    return next!=selected && lab_set_render_size(item,next);
-}
-
 #include "display_editor.h"
 #include "transition_ui.h"
 static Rectangle generalFontCheck;
@@ -313,7 +318,7 @@ static void SettingsBody(Rectangle area){
             int screen=lab_screen(),dest=Choice(126,x,&y,w,lab_tr("Display di destinazione"),outputs,count,screen);
             if(dest!=screen)lab_set_screen(dest);
         }
-        RenderResolutionChoice(-1,x,&y,w);
+        RenderResolutionChoice(-1,false,x,&y,w);
         const char* scales[]={"100%","75%","50%"};
         int scale=lab_option("render_scale"),index=scale==50?2:scale==75?1:0;
         int target=Choice(121,x,&y,w,lab_tr("Scala"),scales,3,index);
@@ -403,6 +408,16 @@ static void SettingsBody(Rectangle area){
         bool enabled=lab_login_enabled();choiceEnabled=!lab_login_busy();int enabledNext=BoolChoice(88,x,&y,w,lab_tr("Schermata di accesso"),enabled);choiceEnabled=true;
         if(enabledNext!=enabled)lab_login_enable(enabledNext);
         y+=TextLines(lab_tr("Wallpaper Lab permette anche di personalizzare la schermata di accesso. Attiva questa funzione per aprire l’editor nativo."),x,y,w,13,5,muted)+18;
+        if(enabledNext){
+            y+=TextLines(lab_tr("greetd avvia la schermata di accesso e gestisce l’autenticazione. greetd-agreety permette di accedere in modalità testuale se la grafica non parte."),x,y,w,13,8,muted)+10;
+            if(lab_login_dependencies_missing()){
+                y+=TextLines(lab_tr("L’installazione richiede i permessi di amministratore. Il login cambia solo dopo aver premuto Applica al prossimo avvio."),x,y,w,13,7,muted)+10;
+                if(Button((Rectangle){x,y,w,38},lab_tr("Installa greetd e greetd-agreety"),false,!lab_login_busy()))lab_login_install_dependencies();
+                y+=50;
+            }else{
+                UiText(TextFormat("%s","✓  greetd  ·  greetd-agreety"),x,y,13,AppTheme.border);y+=30;
+            }
+        }
         if(lab_login_busy()||*lab_login_notice())y+=TextLines(lab_tr(lab_login_busy()?"Attendi la fine del caricamento":lab_login_notice()),x,y,w,12,3,muted)+12;
 
     }else{
@@ -613,7 +628,7 @@ static void Inspector(Rectangle area){
         if(lab_mode()==2&&lab_monitor_count())TextLines(lab_monitor(lab_screen()),x,y,w,13,2,muted);else TextLines(lab_mode()==0?lab_tr("Tutti i display · Panoramico"):lab_tr("Tutti i display · Duplicato"),x,y,w,12,2,muted);y+=28;
         int next;
         if(lab_mode()==2&&lab_monitor_count()){const char* outputs[32];int count=lab_monitor_count()<32?lab_monitor_count():32;for(int n=0;n<count;n++)outputs[n]=lab_monitor(n);int screen=lab_screen();next=Choice(81,x,&y,w,lab_tr("Display di destinazione"),outputs,count,screen);if(next!=screen)lab_set_screen(next);}
-        if(!lab_uses_awww(i) && RenderResolutionChoice(i,x,&y,w) && !uiSmoke)applying=lab_start(i,0);
+        if(!lab_uses_awww(i) && RenderResolutionChoice(i,false,x,&y,w) && !uiSmoke)applying=lab_start(i,0);
         if(lab_variant_count(i)>0){
             int variant=lab_variant_selected(i),variants=fminf(94,lab_variant_count(i));const char* options[96];options[0]=lab_tr("Originale / automatica");for(int v=0;v<variants;v++)options[v+1]=lab_variant_label(i,v);choiceEnabled=variants>0;next=Choice(70,x,&y,w,lab_tr("Risoluzione dello sfondo"),options,variants+1,variant+1);choiceEnabled=true;if(next!=variant+1&&lab_variant_set(i,next-1)&&!uiSmoke)applying=lab_start(i,0);y+=10;
         }
@@ -700,7 +715,7 @@ static void CustomizationGeometry(FILE* f){
     fprintf(f,"},\"workshop\":{\"selected\":%d,\"count\":%d,\"busy\":%s,\"revision\":%d,\"search\":[%.1f,%.1f],\"download\":[%.1f,%.1f],\"author\":[%.1f,%.1f],\"logic\":[%.1f,%.1f],\"cards\":",wsSelected,lab_ws_count(),lab_ws_number(-1,"busy")?"true":"false",wsSeenRevision,wsSearchButton.x+wsSearchButton.width/2,wsSearchButton.y+wsSearchButton.height/2,wsDownloadButton.x+wsDownloadButton.width/2,wsDownloadButton.y+wsDownloadButton.height/2,wsAuthorControl.x+wsAuthorControl.width/2,wsAuthorControl.y+wsAuthorControl.height/2,wsLogicControl.x+wsLogicControl.width/2,wsLogicControl.y+wsLogicControl.height/2);GeometryCenters(f,wsResultCards,lab_ws_count());
     fprintf(f,",\"tags\":");GeometryCenters(f,wsTagRows,wsTagCount);
     fprintf(f,"},\"choice_open\":%d,\"choice_scroll\":%d,\"choices\":{",choiceOpen,choiceScroll);bool choiceComma=false;
-    for(int n=0;n<128;n++)if(choiceControls[n].width>0){fprintf(f,"%s\"%d\":{\"control\":[%.1f,%.1f],\"options\":",choiceComma?",":"",n,choiceControls[n].x+choiceControls[n].width/2,choiceControls[n].y+choiceControls[n].height/2);GeometryCenters(f,choiceRows[n],choiceCounts[n]);fprintf(f,",\"kind\":\"%s\",\"value\":%d}",choiceToggle[n]?"toggle":"dropdown",choiceToggleValue[n]);choiceComma=true;}
+    for(int n=0;n<CHOICE_COUNT;n++)if(choiceControls[n].width>0){fprintf(f,"%s\"%d\":{\"control\":[%.1f,%.1f],\"options\":",choiceComma?",":"",n,choiceControls[n].x+choiceControls[n].width/2,choiceControls[n].y+choiceControls[n].height/2);GeometryCenters(f,choiceRows[n],choiceCounts[n]);fprintf(f,",\"kind\":\"%s\",\"value\":%d}",choiceToggle[n]?"toggle":"dropdown",choiceToggleValue[n]);choiceComma=true;}
     fprintf(f,"},\"header\":{");Rectangle rects[]={headerFilter,headerMoon,headerRefresh,headerDisplay,headerSettings,headerLibrary,headerCarousel,headerWorkshop,headerImport,headerIntegrations};const char* names[]={"filter","moon","refresh","display","settings","library","carousel","workshop","import","integrations"};
     for(int i=0;i<10;i++)fprintf(f,"%s\"%s\":[%.1f,%.1f]",i?",":"",names[i],rects[i].x+rects[i].width/2,rects[i].y+rects[i].height/2);
     fprintf(f,"},\"shortcut\":[%.1f,%.1f],\"settings_tabs\":",shortcutControl.x+shortcutControl.width/2,shortcutControl.y+shortcutControl.height/2);GeometryCenters(f,settingsTabs,8);fprintf(f,",\"integration_tabs\":");GeometryCenters(f,integrationTabs,2);

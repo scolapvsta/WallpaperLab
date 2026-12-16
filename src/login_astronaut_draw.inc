@@ -24,7 +24,7 @@ for(auto& control:controls){
         if(id==1&&state.secret&&!state.reveal&&!placeholder){
             double radius=v.value("dot_size",2.)*scale;caretX=dots(left,yy,available,hh,radius,std::max(size*.4,3*radius),true);
         }else{
-            auto layout=layoutFor(value,size);int tw,th;pango_layout_get_pixel_size(layout,&tw,&th);PangoRectangle cursor{};pango_layout_get_cursor_pos(layout,placeholder?0:std::clamp(state.cursor,0,int(value.size())),&cursor,nullptr);
+            auto layout=inputLayout(value,size,placeholder?-1:id);int tw,th;pango_layout_get_pixel_size(layout,&tw,&th);PangoRectangle cursor{};pango_layout_get_cursor_pos(layout,placeholder?0:std::clamp(state.cursor,0,int(value.size())),&cursor,nullptr);
             double tx=xx+(ww-tw)/2;if(tw>available)tx=left-(focused?std::max(0.,cursor.x/double(PANGO_SCALE)-available+3*scale):0);paintText(layout,tx,yy+(hh-th)/2);caretX=placeholder?xx+ww/2:tx+cursor.x/double(PANGO_SCALE);g_object_unref(layout);
         }
         if(focused&&state.caret&&!state.busy){ink(id?a["password_color"]:v["color"],state.caretAlpha);cairo_set_line_width(cr,scale);cairo_move_to(cr,caretX,yy+hh*.2);cairo_line_to(cr,caretX,yy+hh*.8);cairo_stroke(cr);}cairo_restore(cr);
@@ -37,7 +37,7 @@ for(auto& control:controls){
         auto plain=v;plain["bold"]=false;style=&plain;
         if(id==2){ink(a["session_color"]);text(label("session_label","Session")+" ("+state.session+")",xx,yy,ww,hh,size*.8);}
         else if(id==14){ink(a["keyboard_color"]);text(std::string("Virtual Keyboard (")+(state.keyboardOpen?"on":"off")+")",xx,yy,ww,hh,size*.8);}
-        else if(id>=10&&id<=13){const char* icons[]={"Shutdown","Reboot","Suspend","Hibernate"};double extent=2*std::round(v["size"].get<double>()*.75*1.5)*scale;ink(a["system_color"]);icon(icons[id-10],xx+(ww-extent)/2,yy,extent);text(icons[id-10],xx-10*scale,yy+extent+6*scale,ww+20*scale,size*1.2,size*.8);}
+        else if(id>=10&&id<=13)powerButton(control,a["system_color"]);
         style=&v;
     }
 }

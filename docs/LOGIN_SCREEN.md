@@ -1,6 +1,6 @@
 # Native login screen (experimental)
 
-Beta 0.27.0-beta.1 includes the native editor previously labeled 2.0–2.5.1, which replaced the SDDM preview experiment. Wallpaper Lab supplies
+Beta 0.28.0-beta.1 includes the native editor previously labeled 2.0–2.5.1, which replaced the SDDM preview experiment. Wallpaper Lab supplies
 its own editor, native wallpaper rendering, widgets and login controls. greetd
 provides PAM authentication and session startup; Hyprland provides the dedicated
 pre-login Wayland compositor. The normal desktop launcher is not required at boot.
@@ -19,6 +19,13 @@ pre-login Wayland compositor. The normal desktop launcher is not required at boo
    output retains its own wallpaper and image edits. Mirror/panorama use the
    shared source. Image controls reuse colour, crop/fit, position, zoom, rotation
    and mirroring without modifying desktop profiles.
+   Under **Target display**, choose an aspect ratio, then a size ordered from
+   largest to smallest. **Default** inherits the Playback resolution for that
+   screen or shared layout. **Automatic** caps at the display size. **Original**
+   removes the cap. A fixed size limits the render target without stretching
+   the source or resizing the login controls. Video decoding may still use the
+   original size. The editor still, live preview and publication use the chosen
+   limit. Reapply to update the snapshot after changing desktop defaults.
 4. Available wallpapers appear first. **Unsupported wallpapers** follow at the
    end of the filtered/paginated library, with each project's actual reason.
    Web projects require HTML/JavaScript, which the native greeter does not run.
@@ -43,6 +50,11 @@ pre-login Wayland compositor. The normal desktop launcher is not required at boo
    sections. The button has its own text effect (off by default), weight and size,
    independently of the rest of the widget. Appearance also adds focus border, field opacity/radius/height,
    internal padding, label/button size and password-dot size/animation duration.
+   Masked characters appear immediately and bounce in place. Visible characters
+   use a short vertical motion. Only the form area is repainted when typing.
+   The overlay can update faster during input while reusing scene frames.
+   **System actions** controls the row of localized shutdown, restart, sleep
+   and hibernate buttons. Each opens a confirmation dialog. Escape cancels it.
    Real PAM challenge text remains authoritative for additional authentication
    prompts; custom password labels only replace the normal password placeholder.
 8. Run **Live preview · 60 seconds** to inspect real native rendering and type
@@ -102,8 +114,8 @@ that same project's current desktop image adjustments, position, zoom, resolutio
 variant and supported creator options. This replaces the selected login image's
 edits and saves a draft backup; it never writes the Library profile or changes
 widgets, display mode, FPS or login audio policy. In single mode the image edits
-target the selected output; resolution and creator options are shared by uses of
-the same project. Projects without saved Library edits import their defaults.
+and internal resolution target the selected output. Source variants and
+creator options are shared by uses of the same project. Projects without saved Library edits import their defaults.
 Copied creator options are a snapshot, retained in complete presets; subsequent
 desktop edits require another explicit copy. UI-only presets preserve this snapshot.
 
@@ -151,8 +163,17 @@ The current compositor adapter targets Arch Linux x86_64 and Hyprland with the L
 configuration API (validated with 0.56.2). Older Hyprland releases and other login
 compositors are not supported by this adapter. The editor remains usable separately.
 
-Install a complete Wallpaper Lab runtime, keep the system packages up to date,
-and install optional prerequisites through the distribution package manager:
+Enable **Login screen** in **Settings → Integrations** to check for the Arch
+packages. **Install greetd and greetd-agreety** runs Pacman with fixed package
+names after graphical authorization. greetd handles authentication and session
+startup. agreety offers text login if both graphical configurations fail.
+This step does not enable the service. When the packages are missing the
+editor links back to Integrations. Preview remains available independently.
+
+Run `wallpaper-lab --login check` to check the commands and greeter account
+without publishing. The same check runs before preparing the publication and
+the installer verifies dependencies again. Keep Arch up to date. The manual
+equivalent including other system prerequisites is
 
 ```sh
 sudo pacman -S --needed greetd greetd-agreety hyprland polkit dbus

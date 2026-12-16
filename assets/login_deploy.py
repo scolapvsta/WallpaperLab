@@ -151,10 +151,18 @@ def prepare(file):
     safe=document|dict(project=str(system/'fallback'),assets=str(system/'assets'),title='Wallpaper Lab',mode='mirror',prepared_wallpapers={})
     (staged/'fallback.json').write_text(json.dumps(safe,indent=2)+'\n')
     hashes={str(p.relative_to(staged)):digest(p)for p in sorted(staged.rglob('*'))if p.is_file()}
-    manifest={'schema':1,'release':release,'files':hashes,'required_packages':['greetd','hyprland']}
+    manifest={'schema':1,'release':release,'files':hashes,'required_packages':['greetd','greetd-agreety','hyprland','polkit','dbus']}
     (destination/'manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
     result={'ok':True,'package':str(destination),'message':'Pacchetto di login pronto per l’installazione.'}
     print(json.dumps(result));return result
+
+def check_dependencies():
+    # Preflight uses the same system search path as the privileged installation.
+    commands=['greetd','agreety','Hyprland','start-hyprland','hyprctl','dbus-run-session','pkexec']
+    missing=[name for name in commands if not shutil.which(name,path=os.defpath)]
+    if missing:raise ValueError('Missing login commands: '+', '.join(missing))
+    try:return pwd.getpwnam('greeter')
+    except KeyError:raise ValueError('Missing greetd system user: greeter')from None
 
 def install(package):
     if os.geteuid()!=0:raise PermissionError('System login installation requires administrator authentication')
@@ -162,9 +170,7 @@ def install(package):
     if not release.isdigit()or len(release)>24:raise ValueError('Invalid release identifier')
     source=package/'bundle';wanted=manifest['files']
     if not {'runtime/wallpaper-lab','runtime/login_session.py','runtime/login_deploy.py','login.json','fallback.json'}.issubset(wanted):raise ValueError('Incomplete login package')
-    missing=[name for name in ['greetd','agreety','Hyprland','start-hyprland','hyprctl','dbus-run-session']if not shutil.which(name)]
-    if missing:raise ValueError('Install the greetd and hyprland system packages first: '+', '.join(missing))
-    greeter=pwd.getpwnam('greeter')
+    greeter=check_dependencies()
     BASE.mkdir(parents=True,exist_ok=True)
     BASE.chmod(0o755)
     with(BASE/'publication.lock').open('w')as lock:
@@ -223,7 +229,10 @@ def restore(backup):
     subprocess.run(['systemctl','daemon-reload'],check=True)
 
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('action',choices=['prepare','install','rollback']);p.add_argument('path',type=Path);a=p.parse_args()
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('action',choices=['check','prepare','install','rollback']);p.add_argument('path',type=Path,nargs='?');a=p.parse_args()
+    if a.action=='check':
+        check_dependencies();print(json.dumps({'ok':True}));return
+    if not a.path:p.error('Missing package or configuration path')
     if a.action=='prepare':prepare(a.path)
     elif a.action=='install':install(a.path)
     else:

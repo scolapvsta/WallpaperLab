@@ -1,7 +1,8 @@
 # Current beta status
 
-Version **0.27.0-beta.1** adds resolution limits by monitor and wallpaper, 5 and 10 FPS
-options and freezes covered desktops in GPU power saving mode on Hyprland.
+Version **0.28.0-beta.1** adds aspect-ratio filters, per-wallpaper login
+resolution limits, animated text entry, vector power controls and guided
+installation of the two optional Arch login packages.
 See the [verification report](../tests/RESULTS.md) for measurements and limitations.
 
 ## Version mapping and release policy
@@ -15,7 +16,8 @@ See the [verification report](../tests/RESULTS.md) for measurements and limitati
 | 0.25.1-beta.1 | On-demand thumbnails, lower idle load and corrected hidden capture geometry |
 | 0.26.0-beta.1 | Optional wallpaper-only startup, internal scaling and lightweight modes |
 | 0.26.1-beta.1 | NVIDIA PRIME offload and software fallback detection |
-| **0.27.0-beta.1** | Display-sized scene targets, covered desktop pause and lower FPS options |
+| 0.27.0-beta.1 | Display-sized scene targets, covered desktop pause and lower FPS options |
+| **0.28.0-beta.1** | Login resolution, input, system controls and dependency setup |
 
 The executable, build manifest, installer, full source archive and release tag
 use the same complete version. Subsequent releases use `0.x.y-beta.N` and GitHub's

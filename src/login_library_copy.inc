@@ -9,6 +9,19 @@ json copyLibrarySettings(json d,const Item& item,const json& libraryProfiles){
     profile["crop"]=1.;
     if(d["mode"]=="single")d["output_profiles"][d["output"].get<std::string>()][item.path]=profile;
     else d["profiles"][item.path]=profile;
+    if(d["mode"]=="single"){
+        const auto output=d["output"].get<std::string>();
+        for(auto key:{"render_limits","render_ratios"}){
+            auto& profile=d["resolutions"][item.path];
+            if(!profile.is_object())profile=json::object();
+            if(profile.contains(key))profile[key].erase(output);
+            if(original.contains(key)&&original[key].contains(output))profile[key][output]=original.at(key).at(output);
+        }
+    }else{
+        d["resolutions"].erase(item.path);
+        for(auto key:{"render_limits","render_ratios"})if(original.contains(key))
+            d["resolutions"][item.path][key]=original.at(key);
+    }
     d["variants"].erase(item.path);
     if(original.contains("variant"))for(auto& v:item.variants)if(original["variant"].value("property",std::string())==v.property&&original["variant"].value("value",std::string())==v.value){d["variants"][item.path]={{"property",v.property},{"value",v.value}};break;}
     json properties=json::object();auto overrides=original.value("properties",json::object());

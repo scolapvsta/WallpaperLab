@@ -1,0 +1,107 @@
+--- a/src/WallpaperEngine/Application/WallpaperApplication.cpp
++++ b/src/WallpaperEngine/Application/WallpaperApplication.cpp
+@@ -752,6 +752,7 @@
+ 	    ? clampIt->second
+ 	    : this->m_context.settings.render.window.clamp;
+ 
++	if (labLoginActive ()) wallpaper_lab_login_output (background.c_str ());
+ 	m_renderContext->setWallpaper (
+ 	    background,
+ 	    WallpaperEngine::Render::CWallpaper::fromWallpaper (
+--- a/src/WallpaperEngine/Render/Helpers/RenderQuality.h
++++ b/src/WallpaperEngine/Render/Helpers/RenderQuality.h
+@@ -4,6 +4,8 @@
+ #include <charconv>
+ #include <utility>
+ #include <string_view>
++
++extern "C" const char* wallpaper_lab_login_resolution () __attribute__((weak));
+ 
+ namespace WallpaperEngine::Render::Quality {
+ // One immutable policy per renderer. Never change compositor geometry, source
+--- a/src/WallpaperEngine/Render/Helpers/RenderQuality.h
++++ b/src/WallpaperEngine/Render/Helpers/RenderQuality.h
+@@ -36,6 +36,12 @@
+     return limit;
+ }
+ inline double targetScale (int width, int height, int outputWidth = 0, int outputHeight = 0) {
++    if (wallpaper_lab_login_resolution) {
++        if (const auto* value = wallpaper_lab_login_resolution ()) {
++            const auto local = parseLimit (value);
++            return sceneScale (width, height, local.width, local.height);
++        }
++    }
+     static const char* raw = std::getenv ("WALLPAPER_LAB_RESOLUTION");
+     static const auto limit = parseLimit (raw ? raw : "");
+     if (limit.valid ()) return sceneScale (width, height, limit.width, limit.height);
+--- a/src/WallpaperEngine/Render/CWallpaper.cpp
++++ b/src/WallpaperEngine/Render/CWallpaper.cpp
+@@ -7,6 +7,8 @@
+ 
+ #include "WallpaperEngine/Data/Model/Project.h"
+ #include "WallpaperEngine/Data/Model/Wallpaper.h"
++
++extern "C" int wallpaper_lab_login_scene_due (const void*) __attribute__((weak));
+ 
+ using namespace WallpaperEngine::Render;
+ 
+--- a/src/WallpaperEngine/Render/CWallpaper.cpp
++++ b/src/WallpaperEngine/Render/CWallpaper.cpp
+@@ -213,7 +213,8 @@
+ #if !NDEBUG
+     glPushDebugGroup (GL_DEBUG_SOURCE_APPLICATION, 0, -1, "Rendering scene");
+ #endif /* !NDEBUG */
+-    if (needsSceneRender) {
++    // While typing, present the cached wallpaper between normal scene frames.
++    if (needsSceneRender && (!wallpaper_lab_login_scene_due || wallpaper_lab_login_scene_due (this))) {
+ 	this->renderFrame (sceneViewport);
+ 	this->m_lastRenderedFrame = currentFrame;
+     }
+--- a/src/WallpaperEngine/Render/Drivers/WaylandOpenGLDriver.cpp
++++ b/src/WallpaperEngine/Render/Drivers/WaylandOpenGLDriver.cpp
+@@ -1,5 +1,6 @@
+ #include "WallpaperEngine/Render/Helpers/RenderQuality.h"
+ #include "WallpaperEngine/Render/Helpers/LoginOverlay.h"
++extern "C" int wallpaper_lab_login_animating () __attribute__((weak));
+ #include "WaylandOpenGLDriver.h"
+ #include "VideoFactories.h"
+ #include "WallpaperEngine/Application/WallpaperApplication.h"
+--- a/src/WallpaperEngine/Render/Drivers/WaylandOpenGLDriver.cpp
++++ b/src/WallpaperEngine/Render/Drivers/WaylandOpenGLDriver.cpp
+@@ -487,6 +487,11 @@
+ 
+     endTime = this->getRenderTime ();
+ 
++    if (labLoginActive ()) {
++        if (wallpaper_lab_login_animating && wallpaper_lab_login_animating ())
++            minimumTime = std::min (minimumTime, 1.0f / 90.0f);
++        else minimumTime = 1.0f / this->m_context.settings.render.maximumFPS;
++    }
+     // ensure the frame time is correct to not overrun FPS
+     if ((endTime - startTime) < minimumTime) {
+ 	usleep ((minimumTime - (endTime - startTime)) * CLOCKS_PER_SEC);
+--- a/src/WallpaperEngine/Render/Drivers/GLFWOpenGLDriver.cpp
++++ b/src/WallpaperEngine/Render/Drivers/GLFWOpenGLDriver.cpp
+@@ -1,5 +1,6 @@
+ #include "WallpaperEngine/Render/Helpers/RenderQuality.h"
+ #include "WallpaperEngine/Render/Helpers/LoginOverlay.h"
++extern "C" int wallpaper_lab_login_animating () __attribute__((weak));
+ #include "GLFWOpenGLDriver.h"
+ #include "VideoFactories.h"
+ #include "WallpaperEngine/Logging/Log.h"
+--- a/src/WallpaperEngine/Render/Drivers/GLFWOpenGLDriver.cpp
++++ b/src/WallpaperEngine/Render/Drivers/GLFWOpenGLDriver.cpp
+@@ -177,6 +177,13 @@
+     // get the end time of the frame
+     endTime = this->getRenderTime ();
+ 
++    if (labLoginActive ()) {
++        if (wallpaper_lab_login_animating && wallpaper_lab_login_animating ())
++            minimumTime = std::min (minimumTime, 1.0f / 90.0f);
++        else minimumTime = 1.0f / this->m_context.settings.render.maximumFPS;
++        if (endTime - startTime < minimumTime) glfwWaitEventsTimeout (minimumTime - (endTime - startTime));
++        return;
++    }
+     // ensure the frame time is correct to not overrun FPS
+     if ((endTime - startTime) < minimumTime) {
+ 	usleep ((minimumTime - (endTime - startTime)) * CLOCKS_PER_SEC);

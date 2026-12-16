@@ -30,7 +30,7 @@ void writeJson(const fs::path& path, const json& value) {
     { std::ofstream f(tmp); f << value.dump(2) << '\n'; if (!f) throw std::runtime_error("Cannot write " + tmp); }
     fs::rename(tmp,path);
 }
-std::vector<std::string> capture(const std::vector<std::string>& args) {
+std::vector<std::string> capture(const std::vector<std::string>& args,bool keepFailureOutput) {
     int pipes[2]; if (pipe2(pipes,O_CLOEXEC)) throw std::runtime_error("pipe failed");
     posix_spawn_file_actions_t fa; posix_spawn_file_actions_init(&fa);
     posix_spawn_file_actions_adddup2(&fa,pipes[1],STDOUT_FILENO);
@@ -42,7 +42,7 @@ std::vector<std::string> capture(const std::vector<std::string>& args) {
     std::string out; char buf[4096]; ssize_t n;
     while ((n=read(pipes[0],buf,sizeof(buf)))>0) out.append(buf,n);
     close(pipes[0]); int status; while(waitpid(pid,&status,0)<0 && errno==EINTR) {}
-    if (!WIFEXITED(status) || WEXITSTATUS(status)) return {};
+    if (!WIFEXITED(status) || (WEXITSTATUS(status)&&!keepFailureOutput)) return {};
     return {out};
 }
 std::vector<fs::path> steamLibraries() {

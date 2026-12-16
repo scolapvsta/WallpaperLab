@@ -1,6 +1,6 @@
 # Wallpaper Lab user guide
 
-This guide describes **0.27.0-beta.1**, a pre-1.0 testing release. See
+This guide describes **0.28.0-beta.1**, a pre-1.0 testing release. See
 [beta status and known issues](STATUS.md) for verified scope and current limits.
 
 For installation, updates, rollback and removal, see the [installation guide](BETA.md).
@@ -36,8 +36,10 @@ and `--autostart off`. Manual `--restore` still works independently.
 
 **Choosing a resolution**. In Settings → Playback, select the target monitor
 in single-monitor mode. **Automatic** uses the current display dimensions at
-launch. **Original** removes the limit. The menu lists 31 presets, with
-matching aspect ratios that fit the display first. Portrait monitors get
+launch. **Original** removes the limit. The aspect ratio initially follows the display.
+Select a ratio to filter the 31 presets by format. Within the selected ratio,
+the largest pixel count comes first. Changing ratio with a fixed limit picks
+the closest pixel count at or below it, or the smallest available if all exceed it. Portrait monitors get
 rotated options. Panoramic and mirrored groups have separate shared choices.
 
 To override the setting for one wallpaper, open its **Target display** section
@@ -87,7 +89,10 @@ Web pages may rearrange responsive content at lower sizes. Some effects use
 fixed-size shader buffers or project-specific animation code. Source textures
 and video decoding can still use their original resolution. The optional awww
 backend skips transitions under GPU power saving but controls its own rendering.
-The login editor and sign-in wallpaper retain their own render settings.
+Login wallpapers have the same selectors under Target display. Default uses
+the Playback resolution for that destination, independent of desktop scale,
+desktop wallpaper overrides and FPS. Published settings are snapshots.
+Publish again to update the boot screen after changing the default.
 
 ## Local image backend: awww
 
@@ -504,6 +509,9 @@ compositors retain the generic fullscreen detector behavior.
 ## Optional native login screen
 
 Under **Settings → Integrations**, enable **Login screen** to reveal its own tab.
+When prompted, use **Install greetd and greetd-agreety** to add the authentication
+service and text fallback. Approve the package manager dialog. This leaves the
+current login service unchanged until you choose **Apply at next boot**.
 The workspace has two tabs: **Wallpapers**, combining the supported-first library,
 monitor preview and the shared library image inspector; and **Login UI editor**, with Clock,
 Date and Login UI widgets. Single mode exposes monitor tabs to assign different

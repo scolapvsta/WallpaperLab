@@ -35,7 +35,8 @@ python3 scripts/apply-patch-series.py vendor/engine \
     patches/engine-login-session-menu.patch \
     patches/engine-efficient-rendering.patch \
     patches/engine-render-quality.patch \
-    patches/engine-gpu-budget.patch
+    patches/engine-gpu-budget.patch \
+    patches/engine-login-responsive.patch
 apply_patch_if_needed vendor/raylib patches/raylib-app-id.patch
 prefix_args=()
 if [[ -d local/sysroot/usr ]]; then prefix_args+=("-DCMAKE_PREFIX_PATH=$PWD/local/sysroot/usr"); fi

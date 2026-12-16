@@ -113,7 +113,7 @@
           "header_height": 0.000925925925925926,
           "header_size": 45,
           "button_visible": false,
-          "system_buttons": false,
+          "system_buttons": true,
           "virtual_keyboard": false,
           "blur": 0,
           "password_color": "#3d495b",

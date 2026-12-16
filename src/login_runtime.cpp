@@ -30,11 +30,18 @@ std::map<std::string,json> outputProfiles;
 std::map<std::string,std::array<float,13>> outputImages;
 std::vector<Session> choices;int selectedSession=0;std::string primary,wallpaperOutput;double pointerX=0,pointerY=0;
 Motion motion;double shownAt=-1;double seconds(){return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();}
-std::chrono::steady_clock::time_point began;uint64_t revision=1;std::string diagnostic;
+std::chrono::steady_clock::time_point began;uint64_t revision=1,fieldRevision=1;std::string diagnostic;
 xkb_context* keyContext=nullptr;xkb_keymap* keymap=nullptr;xkb_state* keyState=nullptr;xkb_compose_state* compose=nullptr;
-GLuint program=0,vao=0;struct Overlay{GLuint texture=0;int w=0,h=0;uint64_t revision=0;std::array<int,4> motionBounds={};std::time_t minute=0;int animation=-1;};std::map<std::string,Overlay> overlays;
+GLuint program=0,vao=0;struct Overlay{GLuint texture=0;int w=0,h=0;uint64_t revision=0,fieldRevision=0;std::array<int,4> motionBounds={};std::time_t minute=0;int animation=-1;};std::map<std::string,Overlay> overlays;
 bool showUI(const std::string& output){if(output=="default")return true;auto mode=document.value("ui_outputs",std::string("primary"));return mode=="all"||(mode=="primary"?output==primary:output!=primary);}
-void touch(){motion.caretSince=seconds();revision++;}
+std::map<std::string,std::string> outputLimits;
+std::map<const void*,double> sceneDeadlines;
+double sceneInterval=0,animationUntil=0;
+void touch(bool fieldOnly=false){
+    motion.caretSince=seconds();
+    animationUntil=motion.caretSince+std::max(.18,document["widgets"]["login"].value("animation",.28));
+    if(fieldOnly)fieldRevision++;else revision++;
+}
 void focus(int field){state.focus=field;state.cursor=(field==0?state.username:state.input).size();touch();}
 void wipe(){explicit_bzero(state.input.data(),state.input.size());state.input.clear();motion.clear();state.cursor=0;state.reveal=false;}
 void submit(){
@@ -79,6 +86,20 @@ void initializeGL(){
 #include "login_blur.inc"
 }
 extern "C" void wallpaper_lab_login_output(const char* output){activeOutput=output;}
+extern "C" const char* wallpaper_lab_login_resolution(){
+    if(!active)return nullptr;
+    auto it=outputLimits.find(activeOutput);
+    return it==outputLimits.end()?nullptr:it->second.c_str();
+}
+extern "C" int wallpaper_lab_login_animating(){return active&&seconds()<animationUntil;}
+extern "C" int wallpaper_lab_login_scene_due(const void* wallpaper){
+    if(!active)return 1;
+    auto& deadline=sceneDeadlines[wallpaper];
+    const double now=seconds();
+    if(now<deadline&&now<animationUntil)return 0;
+    deadline=std::clamp(deadline+sceneInterval,now+.5*sceneInterval,now+sceneInterval);
+    return 1;
+}
 extern "C" int wallpaper_lab_login_image(float* values){
     if(!active)return 0;auto image=outputImages.find(activeOutput);if(image==outputImages.end())image=outputImages.find("default");if(image==outputImages.end())return 0;std::copy(image->second.begin(),image->second.end(),values);return 1;
 }
@@ -96,14 +117,14 @@ extern "C" void wallpaper_lab_login_draw(const char* name,int x,int y,int w,int 
         if(!showUI(name))return;
         GLint oldProgram,oldVao,oldActive,oldTexture,oldViewport[4],srcRGB,dstRGB,srcA,dstA,eqRGB,eqA;GLboolean blend=glIsEnabled(GL_BLEND),depth=glIsEnabled(GL_DEPTH_TEST),scissor=glIsEnabled(GL_SCISSOR_TEST),cull=glIsEnabled(GL_CULL_FACE);glGetIntegerv(GL_CURRENT_PROGRAM,&oldProgram);glGetIntegerv(GL_VERTEX_ARRAY_BINDING,&oldVao);glGetIntegerv(GL_ACTIVE_TEXTURE,&oldActive);glActiveTexture(GL_TEXTURE0);glGetIntegerv(GL_TEXTURE_BINDING_2D,&oldTexture);glGetIntegerv(GL_VIEWPORT,oldViewport);glGetIntegerv(GL_BLEND_SRC_RGB,&srcRGB);glGetIntegerv(GL_BLEND_DST_RGB,&dstRGB);glGetIntegerv(GL_BLEND_SRC_ALPHA,&srcA);glGetIntegerv(GL_BLEND_DST_ALPHA,&dstA);glGetIntegerv(GL_BLEND_EQUATION_RGB,&eqRGB);glGetIntegerv(GL_BLEND_EQUATION_ALPHA,&eqA);
         if(!program)initializeGL();auto& image=overlays[name];auto minute=std::time(nullptr)/(document["widgets"]["clock"].value("seconds",false)?1:60);double now=seconds();if(shownAt<0)shownAt=now;bool moving=motion.sample(state,now,document["widgets"]["login"].value("animation",.28));
-        int animation=moving?int(std::fmod(now,10000.)*60):state.caretAlpha>.5?600001:600002;
+        int animation=moving?int(std::fmod(now,10000.)*144):state.caretAlpha>.5?-2:-3;
         bool full=image.w!=w||image.h!=h||image.revision!=revision||image.minute!=minute;
-        if(full||image.animation!=animation){
+        if(full||image.fieldRevision!=fieldRevision||image.animation!=animation){
             auto bounds=motionRect(document,w,h,state),region=full?std::array<int,4>{0,0,w,h}:bounds;
             if(!full&&image.motionBounds[2]>0){auto previous=image.motionBounds;int left=std::min(region[0],previous[0]),top=std::min(region[1],previous[1]);region={left,top,std::max(region[0]+region[2],previous[0]+previous[2])-left,std::max(region[1]+region[3],previous[1]+previous[3])-top};}image.motionBounds=bounds;
             auto pixels=draw(document,w,h,state,std::time(nullptr),region);if(!image.texture)glGenTextures(1,&image.texture);glBindTexture(GL_TEXTURE_2D,image.texture);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
-            if(full)glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,w,h,0,GL_RGBA,GL_UNSIGNED_BYTE,pixels.rgba.data());else glTexSubImage2D(GL_TEXTURE_2D,0,region[0],region[1],region[2],region[3],GL_RGBA,GL_UNSIGNED_BYTE,pixels.rgba.data());
-            image.w=w;image.h=h;image.revision=revision;image.minute=minute;image.animation=animation;
+            if(image.w!=w||image.h!=h)glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,w,h,0,GL_RGBA,GL_UNSIGNED_BYTE,pixels.rgba.data());else glTexSubImage2D(GL_TEXTURE_2D,0,region[0],region[1],region[2],region[3],GL_RGBA,GL_UNSIGNED_BYTE,pixels.rgba.data());
+            image.w=w;image.h=h;image.revision=revision;image.fieldRevision=fieldRevision;image.minute=minute;image.animation=animation;
         }
         glViewport(x,y,w,h);glDisable(GL_DEPTH_TEST);glDisable(GL_SCISSOR_TEST);glDisable(GL_CULL_FACE);blurBackdrop(name,x,y,w,h);glEnable(GL_BLEND);glBlendEquation(GL_FUNC_ADD);glBlendFuncSeparate(GL_ONE,GL_ONE_MINUS_SRC_ALPHA,GL_ONE,GL_ONE_MINUS_SRC_ALPHA);glUseProgram(program);glBindVertexArray(vao);glBindTexture(GL_TEXTURE_2D,image.texture);glUniform1i(glGetUniformLocation(program,"overlay"),0);glUniform1f(glGetUniformLocation(program,"opacity"),ease((now-shownAt)/.28));glDrawArrays(GL_TRIANGLES,0,6);
         glBindTexture(GL_TEXTURE_2D,oldTexture);glActiveTexture(oldActive);glBindVertexArray(oldVao);glUseProgram(oldProgram);glViewport(oldViewport[0],oldViewport[1],oldViewport[2],oldViewport[3]);glBlendFuncSeparate(srcRGB,dstRGB,srcA,dstA);glBlendEquationSeparate(eqRGB,eqA);if(!blend)glDisable(GL_BLEND);if(depth)glEnable(GL_DEPTH_TEST);if(scissor)glEnable(GL_SCISSOR_TEST);if(cull)glEnable(GL_CULL_FACE);
@@ -130,19 +151,22 @@ extern "C" void wallpaper_lab_login_symbol(unsigned symbol){
         if(before>0){before--;while(before>0&&(static_cast<unsigned char>(value[before])&0xc0)==0x80)before--;}
         if(after<int(value.size())){after++;while(after<int(value.size())&&(static_cast<unsigned char>(value[after])&0xc0)==0x80)after++;}
         if(symbol==XKB_KEY_Left)state.cursor=before;else if(symbol==XKB_KEY_Right)state.cursor=after;else if(symbol==XKB_KEY_Home)state.cursor=0;else if(symbol==XKB_KEY_End)state.cursor=value.size();
-        else if(symbol==XKB_KEY_BackSpace&&state.cursor>0){if(state.focus==1)motion.erased(g_utf8_strlen(value.c_str(),before));value.erase(before,state.cursor-before);state.cursor=before;}
-        else if(symbol==XKB_KEY_Delete){if(state.focus==1)motion.erased(g_utf8_strlen(value.c_str(),state.cursor));value.erase(state.cursor,after-state.cursor);}else return;touch();
+        else if(symbol==XKB_KEY_BackSpace&&state.cursor>0){motion.erased(g_utf8_strlen(value.c_str(),before),state.focus);value.erase(before,state.cursor-before);state.cursor=before;}
+        else if(symbol==XKB_KEY_Delete){motion.erased(g_utf8_strlen(value.c_str(),state.cursor),state.focus);value.erase(state.cursor,after-state.cursor);}else return;touch(true);
     }
 }
 extern "C" void wallpaper_lab_login_text(unsigned code){
     if(!active||state.busy||state.menuOpen||state.powerConfirm>=0||code<32||code==127||code>0x10ffff||state.focus==2)return;
     auto& value=state.focus==0?state.username:state.input;if(value.size()>512)return;
     if(state.focus==0&&auth&&auth->phase!=Auth::Phase::Idle&&auth->phase!=Auth::Phase::Error)return;
-    char bytes[8]{};int n=g_unichar_to_utf8(code,bytes);state.cursor=std::clamp(state.cursor,0,int(value.size()));if(state.focus==1)motion.inserted(g_utf8_strlen(value.c_str(),state.cursor),seconds());value.insert(state.cursor,bytes,n);state.cursor+=n;explicit_bzero(bytes,sizeof(bytes));touch();
+    char bytes[8]{};int n=g_unichar_to_utf8(code,bytes);state.cursor=std::clamp(state.cursor,0,int(value.size()));motion.inserted(g_utf8_strlen(value.c_str(),state.cursor),seconds(),state.focus);value.insert(state.cursor,bytes,n);state.cursor+=n;explicit_bzero(bytes,sizeof(bytes));touch(true);
 }
 extern "C" void wallpaper_lab_login_pointer(const char* output,double x,double y,int pressed){
-    if(!active||!showUI(output))return;if(x>=0&&y>=0){pointerX=x;pointerY=y;}if(!pressed||state.busy)return;
+    if(!active||!showUI(output))return;if(x>=0&&y>=0){pointerX=x;pointerY=y;}if(state.busy)return;
     int action=hit(document,pointerX,pointerY,&state);
+    int hover=action>=10&&action<=13?action-10:-1;
+    if(hover!=state.powerHover){state.powerHover=hover;revision++;}
+    if(!pressed)return;
     if(action>=10&&action<=13){state.powerConfirm=action-10;state.keyboardOpen=false;state.menuOpen=false;touch();return;}
     if(action==300){int chosen=state.powerConfirm;state.powerConfirm=-1;powerAction(chosen);return;}
     if(action==301){state.powerConfirm=-1;touch();return;}
@@ -187,6 +211,11 @@ int loginRun(const std::string& file,bool preview,bool windowed,const std::strin
         if(outputs.size()<2&&document.value("ui_outputs",std::string())=="secondary")document["ui_outputs"]="primary";
         auto profiles=[&](const json& record){return readJson(record.at("profile_file").get<std::string>()).value(record.at("source").get<std::string>(),json::object()).value("properties",json::object());};outputProfiles["default"]=profiles(document);if(document.contains("prepared_wallpapers"))for(auto& [output,record]:document["prepared_wallpapers"].items())outputProfiles[output]=profiles(record);
         auto tuning=[&](const json& record){auto image=record.value("image_profile",imageProfile(document));std::array<float,13> values;const char* keys[]={"x","y","zoom","brightness","contrast","saturation","hue","temperature","gamma","vignette","rotation","flip_x","flip_y"};for(int n=0;n<13;n++)values[n]=image.at(keys[n]);return values;};outputImages["default"]=tuning(document);if(document.contains("prepared_wallpapers"))for(auto& [output,record]:document["prepared_wallpapers"].items())outputImages[output]=tuning(record);
+        sceneInterval=1./document.value("fps",60);
+        sceneDeadlines.clear();outputLimits.clear();
+        if(!windowed&&document.contains("prepared_wallpapers"))
+            for(auto& [output,record]:document["prepared_wallpapers"].items())
+                outputLimits[output]=record.value("render_limit",std::string());
         auto args=renderArguments(document,windowed);if(!windowed&&document.contains("render_layout"))args.insert(args.end(),{"--lab-layout",document["render_layout"].dump()});
         std::vector<char*> av;for(auto& arg:args)av.push_back(arg.data());av.push_back(nullptr);active=true;int code=engineMain(args.size(),av.data(),ready);active=false;auth.reset();wipe();return code;
     }catch(...){active=false;auth.reset();wipe();throw;}

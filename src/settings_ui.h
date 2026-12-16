@@ -1,11 +1,12 @@
 // Deferred overlay menus: opening a choice never changes document geometry.
 static int choiceReserve=0;static bool choiceEnabled=true;
 static int choiceScroll=0,choicePending=-1,choiceValue=-1;
-static Rectangle choiceControls[128],choiceRows[128][128];static int choiceCounts[128];
+enum {CHOICE_COUNT=132};
+static Rectangle choiceControls[CHOICE_COUNT],choiceRows[CHOICE_COUNT][128];static int choiceCounts[CHOICE_COUNT];
 static bool choiceWheel=false,choiceMulti=false;static bool* choiceChecks=NULL;
 static char choiceLabels[128][256];static int choiceSelected=0;static Rectangle choiceList,choiceThumb;
 // Shared toggles: boolean switches and arbitrary pairs retain their real values.
-static bool choiceToggle[128];static int choiceToggleValue[128];
+static bool choiceToggle[CHOICE_COUNT];static int choiceToggleValue[CHOICE_COUNT];
 static bool ToggleRow(Rectangle row,const char* label,const char* state,bool value,bool enabled){
  bool hot=Hot(row,enabled);Color ink=enabled?AppTheme.text:Fade(AppTheme.text,.4f);
  int labelLines=UiMeasure(label,13)>row.width-76?2:1;int h=TextLines(label,row.x,row.y+(state?0:(row.height-labelLines*20)/2),row.width-76,13,2,ink);

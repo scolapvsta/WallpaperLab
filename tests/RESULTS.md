@@ -8,9 +8,30 @@ outside Git under `local/` or isolated XDG directories.
 
 ## Current beta baseline
 
-The current version is **0.27.0-beta.1**. Earlier 1.x–2.x labels below identify
+The current version is **0.28.0-beta.1**. Earlier 1.x–2.x labels below identify
 historical development snapshots, not stable support guarantees. Current scope,
 known issues and release criteria are tracked in [beta status](../docs/STATUS.md).
+
+## Login resolution, input and setup — 2026-12-16 (0.28.0-beta.1)
+
+- Passed 25/25 CTest cases, including format filtering, pixel order, independent
+  output limits, inheritance, Original, complete/UI presets, preflight errors,
+  mock authentication, isolated deployment/rollback and 22-locale coverage.
+- Checked all ten Astronaut presets at four sizes, base action hit regions,
+  system action confirmation, prefilled username animation, rapid masked input,
+  deletion, easing endpoints and cropped redraws. Inspected vector controls on
+  light and dark previews. No end-to-end input latency measurement.
+- Native scene and video preview, catalog and foreign process checks passed.
+  Hidden login captures preserved all four reference corners at 1280×720,
+  400×720, 1200×400 and 640×360. Checked both selectors in the hidden editor.
+  An isolated 800×600 display default and a 1280×720 login override reached
+  prepared documents independently.
+- Reproduced missing greetd and agreety before package installation. The same
+  preflight passed afterwards. The exported login bundle passed file checksums,
+  the generated Hyprland configuration parsed successfully, and a windowed
+  preview reported a 960×540 scene target and a ready overlay at a 15 FPS cap.
+  Tested one physical display. Multi-output checks used fixtures. No live
+  service activation, real authentication, reboot or power actions were run.
 
 ## Resolution limits and covered desktops — 2026-12-16 (0.27.0-beta.1)
 

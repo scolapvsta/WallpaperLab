@@ -1,3 +1,4 @@
+#include <climits>
 #include "displays.hpp"
 #include "render_resolution.hpp"
 #include "WallpaperEngine/Render/Helpers/RenderQuality.h"
@@ -28,10 +29,26 @@ int main(){try{
         {{"name","left"},{"width",1920},{"height",1080},{"x",0},{"y",0},{"physicalWidth",530},{"physicalHeight",300}}
     });
     auto data=parseDisplays(source);require(data.size()==2&&data[0].name=="left","connector ordering failed");
-    require(renderSizes({1600,1200}).front().id()=="1600x1200","4:3 preset ranking");
-    require(renderSizes({1920,1080}).front().id()=="1920x1080","16:9 preset ranking");
-    require(renderSizes({1080,1920}).front().id()=="1080x1920","portrait preset ranking");
-    require(renderSizes({3440,1440}).front().ratio()=="21:9","ultrawide preset ranking");
+    for(RenderSize size:std::vector<RenderSize>{{1600,1200},{1920,1080},{1080,1920},{3440,1440}}){
+        auto menu=ResolutionMenu({"demo",size},json::object(),true);
+        require(menu.ratios[menu.ratioIndex]==size.ratio(),"monitor format selection");
+        require(menu.ids.at(0)==""&&menu.ids.at(1)=="auto"&&menu.ids.at(2)=="original","special choices");
+        int pixels=INT_MAX;
+        for(size_t n=3;n<menu.ids.size();n++){
+            auto sizes=renderSizes(size);
+            auto it=std::find_if(sizes.begin(),sizes.end(),[&](auto s){return s.id()==menu.ids[n];});
+            require(it!=sizes.end()&&it->ratio()==size.ratio()&&it->width*it->height<=pixels,"filtered descending choices");
+            pixels=it->width*it->height;
+        }
+    }
+    RenderOutput panel{"demo",{1920,1080}};
+    json saved;
+    setResolution(saved,panel,"800x600","");
+    ResolutionMenu oldMenu(panel,saved,true);
+    require(oldMenu.ratios[oldMenu.ratioIndex]=="4:3"&&oldMenu.ids[oldMenu.selected]=="800x600","saved format");
+    setResolution(saved,panel,"","4:3");
+    ResolutionMenu inherited(panel,saved,true);
+    require(inherited.ratios[inherited.ratioIndex]=="4:3"&&inherited.selected==0,"format with inherited limit");
     json renderPrefs={{"mode","single"},{"screen",0},{"lightweight",true}};
     auto target=renderOutput(data,renderPrefs);
     require(target.key=="left" && renderLimit(target,renderPrefs,{})=="1920x1080","monitor auto size");

@@ -444,26 +444,44 @@ template<class F> int guarded(F operation) {
 int savePreference(const std::string& key,const json& value) {
     return guarded([&]{ControllerLock lock;auto latest=loadSettings();latest[key]=value;writeJson(configDir()/"settings.json",latest);settings=latest;});
 }
-// Cache the menu until the destination or UI language changes.
 struct SizeMenu {
     RenderOutput output;
+    std::string choice,filter;
     int language=-1;
-    std::vector<std::string> ids,labels;
+    std::vector<std::string> ids,labels,ratios;
+    int ratioIndex=0,selected=0;
 };
-const SizeMenu& sizeMenu(bool local) {
-    static SizeMenu cache[2];
-    auto& menu=cache[local];
-    auto output=renderOutput(displayData,settings);
-    if(menu.language==currentLanguage() && menu.output==output)return menu;
-    menu={output,currentLanguage(),{},{}};
-    auto add=[&](std::string value,std::string label){
-        menu.ids.push_back(std::move(value));menu.labels.push_back(std::move(label));
-    };
-    if(local)add("",lab_tr("Predefinito"));
-    add("auto",std::string(lab_tr("Automatica"))+" · "+output.size.label());
-    add("original",lab_tr("Originale"));
-    for(auto size:renderSizes(output.size))add(size.id(),size.label());
+const SizeMenu& sizeMenu(int item,bool login) {
+    static SizeMenu cache[3];
+    auto& menu=cache[login?2:item>=0];
+    auto output=login?loginOutput(displayData,loginDocument):renderOutput(displayData,settings);
+    static const json empty=json::object();
+    const auto& profiles=login?loginDocument.at("resolutions"):placements;
+    const auto& doc=item<0?settings:profiles.contains(items.at(item).path)?profiles.at(items.at(item).path):empty;
+    auto choice=savedLimit(doc,output.key),filter=savedLimit(doc,output.key,"render_ratios");
+    if(item<0&&choice.empty())choice=settings.value("lightweight",false)?"auto":"original";
+    if(menu.language==currentLanguage()&&menu.output==output&&menu.choice==choice&&menu.filter==filter)return menu;
+    ResolutionMenu options(output,doc,item>=0);
+    menu={output,choice,filter,currentLanguage(),options.ids,{},options.ratios,options.ratioIndex,options.selected};
+    for(auto id:menu.ids){
+        if(id.empty())menu.labels.emplace_back(lab_tr("Predefinito"));
+        else if(id=="auto")menu.labels.emplace_back(std::string(lab_tr("Automatica"))+" · "+output.size.id());
+        else if(id=="original")menu.labels.emplace_back(lab_tr("Originale"));
+        else menu.labels.push_back(id.replace(id.find('x'),1," × "));
+    }
     return menu;
+}
+void saveResolution(int item,bool login,const RenderOutput& output,std::string value,std::string ratio){
+    if(output.key.empty()||(item<0&&value.empty()))throw std::invalid_argument("Opzione non valida");
+    if(login){
+        setResolution(loginDocument["resolutions"][items.at(item).path],output,value,ratio);
+        return;
+    }
+    ControllerLock lock;
+    auto latest=item<0?loadSettings():loadPlacements();
+    setResolution(item<0?latest:latest[items.at(item).path],output,value,ratio);
+    writeJson(configDir()/(item<0?"settings.json":"wallpaper_profiles.json"),latest);
+    (item<0?settings:placements)=std::move(latest);
 }
 int find(const std::string& id) {for(size_t i=0;i<items.size();++i)if(items[i].id==id || items[i].path==id)return i;throw std::runtime_error("Wallpaper non trovato: "+id);}
 }
@@ -479,41 +497,6 @@ const char* lab_font_name(int i){return fontFamilies.at(i).c_str();}
 int lab_font_selected(){auto it=std::find(fontFamilies.begin(),fontFamilies.end(),settings.value("font_family",std::string("Default")));return it==fontFamilies.end()?0:it-fontFamilies.begin();}
 int lab_font_revision(){return fontRevision;}
 int lab_set_font(int i){return guarded([&]{auto family=fontFamilies.at(i);if(!savePreference("font_family",i==0?"":family))throw std::runtime_error(errorMessage);resolveFonts();});}
-int lab_render_sizes(int item,const char** labels,int capacity,int* selected){
-    const auto& menu=sizeMenu(item>=0);
-    if(menu.output.key.empty())return 0;
-    std::string choice;
-    if(item<0){
-        choice=savedLimit(settings,menu.output.key);
-        if(choice.empty())choice=settings.value("lightweight",false)?"auto":"original";
-    } else {
-        const auto& path=items.at(item).path;
-        if(placements.contains(path))choice=savedLimit(placements.at(path),menu.output.key);
-    }
-    *selected=0;
-    int count=std::min(capacity,int(menu.ids.size()));
-    for(int i=0;i<count;++i){
-        labels[i]=menu.labels[i].c_str();
-        if(menu.ids[i]==choice)*selected=i;
-    }
-    return count;
-}
-int lab_set_render_size(int item,int index){
-    return guarded([&]{
-        const auto& menu=sizeMenu(item>=0);
-        const auto& value=menu.ids.at(index);
-        ControllerLock lock;
-        auto latest=item<0?loadSettings():loadPlacements();
-        auto& doc=item<0?latest:latest[items.at(item).path];
-        if(!doc.is_object())doc=json::object();
-        auto& limits=doc["render_limits"];
-        if(!limits.is_object())limits=json::object();
-        if(value.empty())limits.erase(menu.output.key);
-        else limits[menu.output.key]=value;
-        writeJson(configDir()/(item<0?"settings.json":"wallpaper_profiles.json"),latest);
-        (item<0?settings:placements)=std::move(latest);
-    });
-}
 int lab_gpu_count(){return renderGpuList.size();}
 const char* lab_gpu_name(int i){return renderGpuList.at(i).label.c_str();}
 int lab_gpu_selected(){auto choice=settings.value("render_gpu",std::string());for(size_t i=0;i<renderGpuList.size();++i)if(renderGpuList[i].id==choice)return i+1;return 0;}
@@ -528,6 +511,33 @@ int lab_clear_app_background(){return lab_set_option("app_background_preset",0);
 int lab_import_files(const char* const* paths,int count){if(fileJob.valid()||pending.valid()||catalogScan.valid()||count<1||count>1000)return 0;std::vector<fs::path> files;for(int n=0;n<count;n++)files.emplace_back(paths[n]);auto root=localLibrary(settings);fileJob=std::async(std::launch::async,[files,root]{for(auto& file:files)importLocalMedia(file,root);return json{{"imported",files.size()}};});return 1;}
 int lab_files_poll(){if(!fileJob.valid()||fileJob.wait_for(std::chrono::seconds(0))!=std::future_status::ready)return 0;try{auto result=fileJob.get();settings=loadSettings();if(result.value("cancelled",false))return 0;fileNotice="Modifiche applicate e salvate.";return result.value("background",false)?2:1;}catch(const std::exception& e){errorMessage=e.what();return -1;}}
 #include "login_api.inc"
+int lab_render_sizes(int item,int login,int ratios,const char** labels,int capacity,int* selected){
+    if(login)ensureLogin();
+    const auto& menu=sizeMenu(item,login);
+    if(menu.output.key.empty())return 0;
+    *selected=ratios?menu.ratioIndex:menu.selected;
+    const auto& values=ratios?menu.ratios:menu.labels;
+    int count=std::min(capacity,int(values.size()));
+    for(int i=0;i<count;++i)labels[i]=values[i].c_str();
+    return count;
+}
+int lab_set_render_size(int item,int login,int ratios,int index){
+    return guarded([&]{
+        const auto& menu=sizeMenu(item,login);
+        auto value=menu.ids.at(ratios?menu.selected:index);
+        auto ratio=menu.ratios.at(ratios?index:menu.ratioIndex);
+        // Keep special choices. A fixed cap follows the nearest smaller pixel budget.
+        if(ratios&&value.find('x')!=std::string::npos){
+            auto sizes=renderSizes(menu.output.size);
+            int budget=0;
+            for(auto s:sizes)if(s.id()==value)budget=s.width*s.height;
+            for(auto s:sizes)if(s.ratio()==ratio){value=s.id();if(s.width*s.height<=budget)break;}
+        }
+        saveResolution(item,login,menu.output,value,ratio);
+        if(login)loginChangedNow();
+    });
+}
+
 #include "color_pick_api.inc"
 
 int lab_caelestia_available(){return fs::is_regular_file(caelestiaHelper());}
@@ -985,6 +995,12 @@ int main(int argc,char**argv) {
                 std::string action=argc>2?argv[2]:"status";ensureLogin();
                 if(action=="enable"||action=="disable"){if(!lab_login_enable(action=="enable"))throw std::runtime_error("Native login configuration failed");while(lab_login_busy()){lab_login_poll();std::this_thread::sleep_for(std::chrono::milliseconds(50));}if(loginDocument.value("enabled",false)!=(action=="enable"))throw std::runtime_error("Native login configuration failed");}
                 else if(action=="set"){if(argc!=4)throw std::invalid_argument("Usage: --login set JSON_PATCH");auto next=loginDocument;next.merge_patch(json::parse(argv[3]));loginDocument=login::validate(next);login::save(loginDocument);}
+                else if(action=="check"){
+                    auto helper=fs::read_symlink("/proc/self/exe").parent_path()/"login_deploy.py";
+                    auto response=capture({"/usr/bin/python3",helper.string(),"check"},true);
+                    if(response.empty()||response.front().empty())throw std::runtime_error("Native login publication failed");
+                    std::cout<<response.front();return json::parse(response.front()).value("ok",false)?0:1;
+                }
                 else if(action=="copy-library"){if(!lab_login_copy_library())throw std::runtime_error("Native login configuration failed");}
                 else if(action=="prepare"){int selected=lab_login_selected();if(selected<0)throw std::invalid_argument("Select a login wallpaper first");auto file=login::prepare(loginDocument,items[selected],settings,monitors,items);std::cout<<json({{"prepared",file.string()}}).dump()<<'\n';return 0;}
                 else if(action!="status")throw std::invalid_argument("Unknown login action");std::cout<<loginDocument.dump(2)<<'\n';return 0;
@@ -1018,12 +1034,10 @@ int main(int argc,char**argv) {
             }
             if(cmd=="--render-resolution" && (argc==3 || argc==4)){
                 int i=argc==4?find(argv[3]):-1;
-                const auto& menu=sizeMenu(i>=0);
+                auto output=renderOutput(displayData,settings);
                 std::string choice=argv[2];
                 if(choice=="default")choice.clear();
-                auto selected=std::find(menu.ids.begin(),menu.ids.end(),choice);
-                if(menu.output.key.empty() || selected==menu.ids.end() || !lab_set_render_size(i,selected-menu.ids.begin()))
-                    throw std::runtime_error("Opzione non valida");
+                saveResolution(i,false,output,choice,{});
                 return 0;
             }
             if(cmd=="--ui-option"){

@@ -26,6 +26,11 @@ class LoginDeployment(unittest.TestCase):
         self.assertEqual((self.root/'valid/file').read_text(),'safe')
         os.mkfifo(source/'pipe')
         with self.assertRaises(ValueError):d.copy_manifest(source,self.root/'bad',{'pipe':hashes['file']})
+    def test_preflight(self):
+        with patch.object(d.shutil,'which',side_effect=lambda name,**kwargs:None if name in ('greetd','agreety') else name):
+            with self.assertRaisesRegex(ValueError,'greetd, agreety'):d.check_dependencies()
+        with patch.object(d.shutil,'which',return_value='/usr/bin/tool'),patch.object(d.pwd,'getpwnam',side_effect=KeyError):
+            with self.assertRaisesRegex(ValueError,'greeter'):d.check_dependencies()
     def test_publication_and_rollback(self):
         runtime=self.root/'runtime';runtime.mkdir()
         for name in ['wallpaper-lab','liblinux-wallpaperengine-lib.so','login_session.py','login_deploy.py']:(runtime/name).write_text('fixture')
@@ -40,7 +45,7 @@ class LoginDeployment(unittest.TestCase):
             self.assertNotIn('owner',doc);self.assertEqual(doc['source'],str(base/'releases'/manifest['release']/'project'));self.assertEqual(doc['profiles'][doc['source']],{'x':.4});self.assertTrue((bundle/'font.ttf').exists());self.assertEqual(len(doc['font_files']),2);self.assertTrue(all((bundle/Path(f).name).exists()for f in doc['font_files']));self.assertFalse((bundle/'runtime/sddm-assets').exists());record=doc['prepared_wallpapers']['DP-2'];self.assertEqual(record['source'],str(base/'releases'/manifest['release']/'project-0'));self.assertTrue((bundle/'project-0/project.json').exists());self.assertEqual(json.loads((bundle/'profile-0.json').read_text())[record['source']]['image']['brightness'],.2);self.assertEqual(doc['wallpapers']['DP-2'],record['source'])
             calls=[]
             def run(args,**kwargs):calls.append(args);return subprocess.CompletedProcess(args,0)
-            with patch.object(d.os,'geteuid',return_value=0),patch.object(d.pwd,'getpwnam',return_value=type('User',(),{'pw_uid':os.getuid(),'pw_gid':os.getgid()})()),patch.object(d.shutil,'which',side_effect=lambda x:'/usr/bin/'+x),patch.object(d.subprocess,'run',side_effect=run):
+            with patch.object(d.os,'geteuid',return_value=0),patch.object(d.pwd,'getpwnam',return_value=type('User',(),{'pw_uid':os.getuid(),'pw_gid':os.getgid()})()),patch.object(d.shutil,'which',side_effect=lambda x,**kwargs:'/usr/bin/'+x),patch.object(d.subprocess,'run',side_effect=run):
                 d.install(package);installed=json.loads((base/'installed.json').read_text());self.assertIn('greeter',config.read_text());self.assertTrue((Path(installed['bundle'])/'assets').is_dir());self.assertEqual(calls[0],['systemctl','enable','--force','greetd.service']);self.assertNotIn('--now',str(calls));self.assertIn('session optional pam_gnome_keyring.so auto_start',pam.read_text())
                 alias.unlink();alias.symlink_to('/usr/lib/systemd/system/greetd.service')
                 second=self.root/'second';second.mkdir();(second/'input.json').write_bytes(file.read_bytes());published=d.prepare(second/'input.json');d.install(Path(published['package']));updated=json.loads((base/'installed.json').read_text());self.assertEqual(updated['backup'],installed['backup']);self.assertNotEqual(updated['bundle'],installed['bundle'])

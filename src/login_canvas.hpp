@@ -5,11 +5,11 @@ namespace lab::login {
 struct CanvasState {
     std::string username="User",input,session="Desktop",prompt="Password",status,title;
     bool keyboardOpen=false,keyboardShift=false,reveal=false;
-    int powerConfirm=-1;
+    int powerConfirm=-1,powerHover=-1;
     bool secret=true,busy=false,preview=true,paused=false;
     int focus=0,cursor=0;
     bool caret=false;float inputProgress=1;
-    std::vector<double> dotProgress;std::array<double,3> focusMix={-1,-1,-1};
+    std::vector<double> dotProgress,userProgress;std::array<double,3> focusMix={-1,-1,-1};
     double caretAlpha=1,buttonMix=-1,menuAlpha=-1,keyboardAlpha=-1;
     bool menuOpen=false;int menuIndex=0,menuScroll=0;std::vector<std::string> sessions;
 };

@@ -23,8 +23,10 @@ int hit(const json& d,double x,double y,const CanvasState* state){
     if(state&&state->menuOpen){auto r=sessionMenuRect(d,state->sessions.size());if(x>=r[0]&&x<=r[0]+r[2]&&y>=r[1]&&y<r[1]+r[3])return 100+state->menuScroll+int((y-r[1])/(r[3]/std::min(5,std::max(1,int(state->sessions.size())))));return 6;}
     if(astronaut(d)){for(auto& control:astronautControls(d))if(inside(control.rect)){
         if(control.action==1&&x<control.rect[0]+control.rect[2]*.15)return 15;return control.action;}return -1;}
+    if(!state||state->status.empty())
+        for(auto& action:baseActions(d))if(inside(action.rect))return action.action;
     auto r=widgetRect(d,2);double a=(x-r[0])/r[2],b=(y-r[1])/r[3];
-    if(a>=0&&a<=1&&b>=0&&b<=1){if(b<.28)return 0;if(b<.50)return 1;if(b<.67)return 2;if(b<.85)return 3;return 4;}return -1;
+    if(a>=0&&a<=1&&b>=0&&b<=1){if(b<.28)return 0;if(b<.50)return 1;if(b<.67)return 2;if(b<.85)return 3;return !baseActions(d).empty()?-1:4;}return -1;
 }
 std::string greeting(const json& d,const CanvasState& state,const std::tm& now){
     auto& w=d["widgets"]["login"];if(w.value("dynamic_welcome",false)){std::string greeting=translate(now.tm_hour<12?"Buongiorno":now.tm_hour<18?"Buon pomeriggio":"Buonasera");return state.username.empty()?greeting:greeting+", "+state.username;}
@@ -44,6 +46,8 @@ std::array<int,4> motionRect(const json& d,int width,int height,const CanvasStat
     auto box=widgetRect(d,2);
     if(astronaut(d)){
         auto controls=astronautControls(d);double top=1,bottom=0;for(auto& c:controls)if(c.action<=3){top=std::min(top,c.rect[1]);bottom=std::max(bottom,c.rect[1]+c.rect[3]);}
+        const auto& form=d["widgets"]["login"];
+        if(state.focus==0&&form.value("welcome_enabled",false)&&form.value("dynamic_welcome",false))top=box[1];
         box[1]=top;box[3]=bottom-top;
         if(state.keyboardOpen||state.keyboardAlpha>0){auto k=keyboardRect(d);double b=std::max(box[1]+box[3],k[1]+k[3]);box[1]=std::min(box[1],k[1]);box[3]=b-box[1];}
     }
@@ -65,6 +69,26 @@ Pixels draw(const json& d,int width,int height,const CanvasState& state,std::tim
         if(w>=0){pango_layout_set_width(layout,std::max(1,int(w*PANGO_SCALE)));pango_layout_set_ellipsize(layout,PANGO_ELLIPSIZE_END);auto align=style->value("align",std::string("center"));pango_layout_set_alignment(layout,align=="left"?PANGO_ALIGN_LEFT:align=="right"?PANGO_ALIGN_RIGHT:PANGO_ALIGN_CENTER);}
         auto attrs=pango_attr_list_new();if(style->value("underline",false))pango_attr_list_insert(attrs,pango_attr_underline_new(PANGO_UNDERLINE_SINGLE));pango_attr_list_insert(attrs,pango_attr_letter_spacing_new(style->value("tracking",0.)*scale*PANGO_SCALE));pango_layout_set_attributes(layout,attrs);pango_attr_list_unref(attrs);return layout;
     };
+    auto inputLayout=[&](const std::string& value,double size,int field){
+        auto layout=layoutFor(value,size);
+        if(field<0||field>1)return layout;
+        const auto& times=field?state.dotProgress:state.userProgress;
+        if(times.empty())return layout;
+        auto attrs=pango_attr_list_copy(pango_layout_get_attributes(layout));
+        const char* start=value.c_str();
+        for(double t:times){
+            if(!*start)break;
+            auto next=g_utf8_next_char(start);
+            if(t<1){
+                auto rise=pango_attr_rise_new(int((dotGrowth(t)-1)*size*.62*PANGO_SCALE));
+                rise->start_index=start-value.c_str();rise->end_index=next-value.c_str();
+                pango_attr_list_insert(attrs,rise);
+            }
+            start=next;
+        }
+        pango_layout_set_attributes(layout,attrs);pango_attr_list_unref(attrs);
+        return layout;
+    };
     auto paintText=[&](PangoLayout* layout,double x,double y){
         cairo_save(cr);auto effect=style->value("effect",std::string("none"));double depth=style->value("effect_depth",2.)*scale;
         if(effect!="none"){ink(style->value("effect_color",std::string("#000000")),.8);int steps=effect=="extrude"?std::max(1,int(std::ceil(depth))):1;for(int n=steps;n>0;n--){double offset=depth*n/steps;cairo_move_to(cr,x+offset,y+offset);pango_cairo_show_layout(cr,layout);}}
@@ -79,15 +103,21 @@ Pixels draw(const json& d,int width,int height,const CanvasState& state,std::tim
     auto dots=[&](double tx,double yy,double available,double hh,double radius,double step,bool centered){
         int count=g_utf8_strlen(state.input.c_str(),-1),cursor=g_utf8_strlen(state.input.c_str(),std::clamp(state.cursor,0,int(state.input.size()))),visible=std::max(1,int((available-4*scale)/step)),start=std::max(0,cursor-visible),shown=std::min(visible,count-start);
         auto progress=[&](int n){return n<int(state.dotProgress.size())?state.dotProgress[n]:n==cursor-1?std::clamp(double(state.inputProgress),0.,1.):1.;};
-        double total=0;for(int n=start;n<start+shown;n++)total+=step*ease(progress(n));if(centered)tx+=(available-total)/2;
-        double caret=tx;auto pattern=cairo_pattern_reference(cairo_get_source(cr));
+        if(centered)tx+=(available-step*shown)/2;
+        double caret=tx,r=1,g=1,b=1,a=1;
+        cairo_pattern_get_rgba(cairo_get_source(cr),&r,&g,&b,&a);
         for(int n=start;n<start+shown;n++){
-            double t=progress(n),advance=step*ease(t),cx=tx+(centered?advance/2:radius),cy=yy+hh/2+4*scale*(1-ease(t)),growth=dotGrowth(t);
-            cairo_save(cr);cairo_push_group(cr);cairo_set_source(cr,pattern);cairo_arc(cr,cx,cy,radius*growth,0,2*M_PI);cairo_fill(cr);cairo_pop_group_to_source(cr);cairo_paint_with_alpha(cr,ease(std::min(1.,t*3)));cairo_restore(cr);
-            if(t<1){cairo_save(cr);cairo_push_group(cr);cairo_set_source(cr,pattern);cairo_arc(cr,cx,cy,radius*(1.8+.8*ease(t)),0,2*M_PI);cairo_set_line_width(cr,scale);cairo_stroke(cr);cairo_pop_group_to_source(cr);cairo_paint_with_alpha(cr,.25*std::sin(M_PI*t));cairo_restore(cr);}
-            tx+=advance;if(n<cursor)caret=tx;
+            double t=progress(n),growth=dotGrowth(t);
+            double cx=tx+(centered?step/2:radius),cy=yy+hh/2-(growth-1)*radius*1.6;
+            cairo_new_path(cr);cairo_arc(cr,cx,cy,radius*growth,0,2*M_PI);cairo_fill(cr);
+            if(t<1){
+                cairo_save(cr);cairo_set_source_rgba(cr,r,g,b,a*.38*(1-ease(t)));
+                cairo_arc(cr,cx,cy,radius*(1.15+1.5*ease(t)),0,2*M_PI);
+                cairo_set_line_width(cr,scale);cairo_stroke(cr);cairo_restore(cr);
+            }
+            tx+=step;if(n<cursor)caret=tx;
         }
-        cairo_pattern_destroy(pattern);return caret+2*scale;
+        return caret+2*scale;
     };
     auto panel=[&](double x,double y,double w,double h){round(x,y,w,h,style->value("radius",20.)*scale);ink(style->value("background",std::string("#101522")),style->value("background_opacity",0.));cairo_fill(cr);double line=style->value("border_width",0.)*scale;if(line>0){round(x+line/2,y+line/2,w-line,h-line,style->value("radius",20.)*scale);ink(style->value("border_color",std::string("#87cfdf")));cairo_set_line_width(cr,line);cairo_stroke(cr);}};
     auto icon=[&](const char* name,double x,double y,double size){
@@ -95,6 +125,7 @@ Pixels draw(const json& d,int width,int height,const CanvasState& state,std::tim
         static std::map<std::string,std::shared_ptr<Surface>> cache;auto& image=cache[name];if(!image)image=std::make_shared<Surface>(cairo_image_surface_create_from_png((astronautAssets()/"icons"/(std::string(name)+".png")).c_str()));
         if(cairo_surface_status(image->p)!=CAIRO_STATUS_SUCCESS)return;cairo_save(cr);cairo_translate(cr,x,y);cairo_scale(cr,size/128,size/128);cairo_mask_surface(cr,image->p,0,0);cairo_restore(cr);
     };
+#include "login_power.inc"
     // A full-height form strip sits behind the independently editable clock/date.
     if(astronaut(d)){auto r=widgetRect(d,2);cairo_push_group(cr);panel(r[0]*width,r[1]*height,r[2]*width,r[3]*height);cairo_pop_group_to_source(cr);cairo_paint_with_alpha(cr,(*style)["opacity"].get<double>());}
     std::tm now{};localtime_r(&when,&now);
@@ -122,7 +153,7 @@ Pixels draw(const json& d,int width,int height,const CanvasState& state,std::tim
                 double tx=xx+44*scale,available=ww-58*scale,caretX=tx;bool secret=focus==1&&state.secret&&!state.input.empty();
                 cairo_save(cr);cairo_rectangle(cr,tx,yy,available,hh);cairo_clip(cr);ink(v["color"],focused?1:.85);
                 if(secret){double radius=v.value("dot_size",3.1)*scale;caretX=dots(tx,yy,available,hh,radius,std::max(10*scale,3*radius),false);
-                }else{auto layout=layoutFor(label,size*.85);PangoRectangle cursor{};int offset=std::clamp(state.cursor,0,int(label.size()));pango_layout_get_cursor_pos(layout,offset,&cursor,nullptr);int tw,th;pango_layout_get_pixel_size(layout,&tw,&th);double scroll=focused?std::max(0.,cursor.x/double(PANGO_SCALE)-available+3*scale):0;paintText(layout,tx-scroll,yy+(hh-th)/2);caretX=tx+cursor.x/double(PANGO_SCALE)-scroll;g_object_unref(layout);}
+                }else{auto layout=inputLayout(label,size*.85,focus);PangoRectangle cursor{};int offset=std::clamp(state.cursor,0,int(label.size()));pango_layout_get_cursor_pos(layout,offset,&cursor,nullptr);int tw,th;pango_layout_get_pixel_size(layout,&tw,&th);double scroll=focused?std::max(0.,cursor.x/double(PANGO_SCALE)-available+3*scale):0;paintText(layout,tx-scroll,yy+(hh-th)/2);caretX=tx+cursor.x/double(PANGO_SCALE)-scroll;g_object_unref(layout);}
                 if(focused&&focus<2&&state.caret&&!state.busy){ink(accent,state.caretAlpha);cairo_set_line_width(cr,1.5*scale);cairo_move_to(cr,caretX,yy+hh*.29);cairo_line_to(cr,caretX,yy+hh*.71);cairo_stroke(cr);}cairo_restore(cr);
             };
             auto label=[&](const char* key,const char* fallback){auto value=v.value(key,std::string());return value.empty()?translate(fallback):value;};
@@ -132,7 +163,12 @@ Pixels draw(const json& d,int width,int height,const CanvasState& state,std::tim
             if(v.value("labels",true)){ink(v["color"],.7);text(prompt,x+pad,y+h*.295,ww,h*.04,size*v.value("label_size",.65),false);text(label("session_label","Sessione"),x+pad,y+h*.495,ww,h*.04,size*v.value("label_size",.65),false);}
             field(.34,fh,state.input.empty()?prompt:state.input,1);field(.54,.10,state.session+"  ▾",2);
             round(x+pad,y+h*.70,ww,h*v.value("button_height",.12),v.value("field_radius",10.)*scale);ink(accent,state.busy?.55:.95);cairo_fill(cr);ink(v["button_text_color"]);auto buttonStyle=v;buttonStyle["effect"]=v.value("button_effect",std::string("none"));buttonStyle["effect_color"]=v.value("button_effect_color",std::string("#000000"));buttonStyle["effect_depth"]=v.value("button_effect_depth",2.);buttonStyle["bold"]=v.value("button_bold",false);style=&buttonStyle;text(state.busy?translate("Attendi la fine del caricamento"):label("button_label","Accedi"),x+pad,y+h*.70,ww,h*v.value("button_height",.12),size*v.value("button_text_size",.85));style=&v;
+            auto actions=baseActions(d);
+            if(!actions.empty()&&state.status.empty()){
+                for(auto& control:actions)powerButton(control,v["color"]);
+            }else{
             ink(v["color"],.8);text(state.status.empty()?(std::string("Esc · ")+(state.preview?translate("Chiudi"):translate("Annulla"))):state.status,x+pad,y+h*.88,ww,h*.09,size*.58);
+            }
             }
         }
         cairo_pop_group_to_source(cr);cairo_paint_with_alpha(cr,v.value("opacity",1.));cairo_restore(cr);
@@ -143,7 +179,21 @@ Pixels draw(const json& d,int width,int height,const CanvasState& state,std::tim
         for(int n=0;n<5&&n+state.menuScroll<int(state.sessions.size());n++){int index=n+state.menuScroll;if(index==state.menuIndex){round(x+3*scale,y+n*row+2*scale,w-6*scale,row-4*scale,4*scale);ink(astronaut(d)?(*style)["astronaut"]["dropdown_selected"].get<std::string>():(*style)["button_color"].get<std::string>(),astronaut(d)?1:.35);cairo_fill(cr);}ink(astronaut(d)?(*style)["astronaut"]["dropdown_color"].get<std::string>():(*style)["color"].get<std::string>());text(state.sessions[index],x+14*scale,y+n*row,w-28*scale,row,style->at("size").get<double>()*scale*.85,false);}
         cairo_pop_group_to_source(cr);cairo_paint_with_alpha(cr,state.menuAlpha<0?1:state.menuAlpha);
     }
-    if(state.powerConfirm>=0){style=&d["widgets"]["login"];round(width*.32,height*.4,width*.36,height*.23,16*scale);ink("#101522",.98);cairo_fill(cr);ink("#ffffff");const char* names[]={"Shutdown","Reboot","Suspend","Hibernate"};text(std::string(names[state.powerConfirm])+"?",width*.34,height*.42,width*.32,height*.08,24*scale);for(int n=0;n<2;n++){round(width*(n?.51:.36),height*.53,width*.13,height*.06,8*scale);ink(n?"#404756":"#77545f");cairo_fill(cr);ink("#ffffff");text(n?"Cancel":"Confirm",width*(n?.51:.36),height*.53,width*.13,height*.06,18*scale);}}
+    if(state.powerConfirm>=0){
+        auto modal=d["widgets"]["login"];
+        modal["align"]="center";modal["effect"]="none";modal["tracking"]=0;style=&modal;
+        ink("#060915",.50);cairo_paint(cr);
+        round(width*.32,height*.37,width*.36,height*.26,24*scale);ink("#171c28",.98);cairo_fill_preserve(cr);
+        ink("#ffffff",.18);cairo_set_line_width(cr,scale);cairo_stroke(cr);
+        auto accent=state.powerConfirm==0?"#ffa69f":"#a8defa";
+        ink(accent);powerIcon(state.powerConfirm,width*.5,height*.414,32*scale);
+        ink("#ffffff");text(std::string(powerName(state.powerConfirm))+"?",width*.34,height*.44,width*.32,height*.07,25*scale);
+        for(int n=0;n<2;n++){
+            round(width*(n?.51:.36),height*.53,width*.13,height*.06,32*scale);
+            ink(n?"#303746":accent);cairo_fill(cr);ink(n?"#ffffff":"#101522");
+            text(n?translate("Annulla"):powerName(state.powerConfirm),width*(n?.51:.36),height*.53,width*.13,height*.06,18*scale);
+        }
+    }
     if(state.preview){style=&d["widgets"]["login"];ink("#ffffff",.8);text(translate("Anteprima interattiva · testo di prova · Esc per chiudere"),16*scale,height-34*scale,width-32*scale,28*scale,14*scale,false);}
     cairo_surface_flush(surface);auto data=cairo_image_surface_get_data(surface);int stride=cairo_image_surface_get_stride(surface);Pixels pixels{clip[2],clip[3],std::vector<unsigned char>(size_t(clip[2])*clip[3]*4)};
     for(int y=0;y<clip[3];y++)for(int x=0;x<clip[2];x++){auto a=data+y*stride+x*4,b=pixels.rgba.data()+(size_t(y)*clip[2]+x)*4;b[0]=a[2];b[1]=a[1];b[2]=a[0];b[3]=a[3];}

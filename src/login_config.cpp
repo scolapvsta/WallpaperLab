@@ -1,4 +1,5 @@
 #include "login_config.hpp"
+#include "render_resolution.hpp"
 #include "login_assets.hpp"
 #include "preferences.hpp"
 #include "project_source.hpp"
@@ -15,12 +16,13 @@ json defaults(){
     auto widget=[&](const char* id,bool enabled,double x,double y,double w,double h,int size){d["widgets"][id]={{"enabled",enabled},{"x",x},{"y",y},{"width",w},{"height",h},{"size",size}};};
     widget("clock",true,.36,.12,.28,.12,86);widget("date",true,.32,.25,.36,.05,22);widget("login",true,.36,.39,.28,.43,20);
     d["variants"]=json::object();
+    d["resolutions"]=json::object();
     d["grid"]={{"visible",true},{"snap",true},{"step",.025}};
     for(auto id:widgets){auto& w=d["widgets"][id];w.update(json{{"font",""},{"color","#f5f5f5"},{"accent","#87cfdf"},{"background","#101522"},{"background_opacity",std::string(id)=="login"?.65:0.},{"opacity",1.},{"radius",20.},{"bold",std::string(id)=="clock"},{"italic",false},{"underline",false},{"effect","shadow"},{"effect_depth",2.},{"effect_color","#000000"},{"align","center"},{"tracking",0.},{"border_width",0.},{"border_color","#87cfdf"}});}
     d["widgets"]["clock"].update(json{{"format","24"},{"seconds",false}});
     d["widgets"]["date"].update(json{{"format","long"},{"uppercase",false}});
     d["widgets"]["login"].update(json{{"welcome_enabled",true},{"dynamic_welcome",false},{"welcome_text",""},{"user_label",""},{"password_label",""},{"session_label",""},{"button_label",""},{"labels",true},{"field_color","#ffffff"},{"field_opacity",.1},{"field_radius",10.},{"focus_width",1.},{"button_color","#87cfdf"},{"button_text_color","#101522"},{"button_effect","none"},{"button_effect_color","#000000"},{"button_effect_depth",2.},{"button_bold",false},{"button_text_size",.85},{"padding",24.},{"field_height",.13},{"button_height",.12},{"animation",.28},{"dot_size",3.1},{"label_size",.65}});
-    auto& form=d["widgets"]["login"];form["layout"]="base";
+    auto& form=d["widgets"]["login"];form["layout"]="base";form["base_system_buttons"]=true;
     form["astronaut"]={{"content_width",.5},{"field_y",.5326},{"row_gap",.018},{"button_y",.67},{"session_y",.924},{"keyboard_y",.947},{"actions_y",.821},{"action_centers",{-.16,-.052,.048,.16}},{"header_y",.142},{"header_height",.05},{"header_size",48.},{"button_visible",true},{"system_buttons",false},{"virtual_keyboard",false},{"blur",0.},{"password_color","#f5f5f5"},{"password_background","#ffffff"},{"placeholder_color","#f5f5f5"},{"user_icon_color","#f5f5f5"},{"password_icon_color","#f5f5f5"},{"header_color","#f5f5f5"},{"system_color","#f5f5f5"},{"session_color","#f5f5f5"},{"keyboard_color","#f5f5f5"},{"warning_color","#ff6677"},{"dropdown_color","#f5f5f5"},{"dropdown_background","#101522"},{"dropdown_selected","#405060"},{"highlight","#87cfdf"},{"highlight_opacity",.2}};
     return d;
 }
@@ -51,7 +53,7 @@ json validate(json d){
     for(auto id:widgets){auto& w=d["widgets"][id];for(auto key:{"color","accent","background","border_color","effect_color"})colour(w[key]);for(auto key:{"bold","italic","underline"})if(!w[key].is_boolean())throw std::invalid_argument("Invalid widget style");if(!w["font"].is_string()||w["font"].get_ref<const std::string&>().size()>96)throw std::invalid_argument("Invalid widget font");number(w["opacity"],0,1);number(w["background_opacity"],0,1);number(w["radius"],0,80);number(w["border_width"],0,8);number(w["effect_depth"],0,10);number(w["tracking"],-2,12);option(w["effect"],{"none","shadow","extrude"});option(w["align"],{"left","center","right"});}
     auto& clock=d["widgets"]["clock"];clock.erase("style");option(clock["format"],{"24","12"});if(!clock["seconds"].is_boolean())throw std::invalid_argument("Invalid clock format");
     auto& date=d["widgets"]["date"];option(date["format"],{"long","short","iso","weekday","astronaut_long","astronaut_day","cyberpunk"});if(!date["uppercase"].is_boolean())throw std::invalid_argument("Invalid date format");
-    auto& login=d["widgets"]["login"];for(auto key:{"welcome_enabled","dynamic_welcome","labels"})if(!login[key].is_boolean())throw std::invalid_argument("Invalid login boolean");for(auto key:{"welcome_text","user_label","password_label","session_label","button_label"})if(!login[key].is_string()||login[key].get_ref<const std::string&>().size()>256)throw std::invalid_argument("Login text is too long");
+    auto& login=d["widgets"]["login"];for(auto key:{"welcome_enabled","dynamic_welcome","labels","base_system_buttons"})if(!login[key].is_boolean())throw std::invalid_argument("Invalid login boolean");for(auto key:{"welcome_text","user_label","password_label","session_label","button_label"})if(!login[key].is_string()||login[key].get_ref<const std::string&>().size()>256)throw std::invalid_argument("Login text is too long");
     for(auto key:{"field_color","button_color","button_text_color","button_effect_color"})colour(login[key]);option(login["button_effect"],{"none","shadow","extrude"});number(login["button_effect_depth"],0,10);number(login["button_text_size"],.5,1.5);if(!login["button_bold"].is_boolean())throw std::invalid_argument("Invalid widget style");number(login["field_opacity"],0,1);number(login["field_radius"],0,40);number(login["focus_width"],0,4);number(login["padding"],8,64);number(login["field_height"],.01,.16);number(login["button_height"],.01,.15);number(login["animation"],.05,.5);number(login["dot_size"],1,7);number(login["label_size"],.45,1);
     option(login["layout"],{"base","astronaut"});auto& a=login["astronaut"];
     for(auto key:{"button_visible","system_buttons","virtual_keyboard"})if(!a[key].is_boolean())throw std::invalid_argument("Invalid Astronaut visibility");
@@ -69,6 +71,16 @@ json validate(json d){
     for(auto& [output,path]:d["wallpapers"].items())if(output.empty()||output.size()>128||!path.is_string()||path.get_ref<const std::string&>().size()>4096)throw std::invalid_argument("Invalid login text");
     if(!d["variants"].is_object())throw std::invalid_argument("Invalid login collections");
     for(auto& [path,v]:d["variants"].items())for(auto key:{"property","value"})if(!v.is_object()||!v.contains(key)||!v[key].is_string()||v[key].get_ref<const std::string&>().size()>256)throw std::invalid_argument("Invalid login text");
+    if(!d["resolutions"].is_object())throw std::invalid_argument("Invalid login resolutions");
+    for(auto& [path,profile]:d["resolutions"].items()){
+        if(path.empty()||path.size()>4096||!profile.is_object())throw std::invalid_argument("Invalid login resolution profile");
+        for(auto key:{"render_limits","render_ratios"})if(profile.contains(key)){
+            if(!profile[key].is_object())throw std::invalid_argument("Invalid login resolution table");
+            for(auto& [output,value]:profile[key].items())
+                if(output.empty()||output.size()>128||!value.is_string()||value.get_ref<const std::string&>().size()>32)
+                    throw std::invalid_argument("Invalid login resolution choice");
+        }
+    }
     if(!d["project_profiles"].is_object())throw std::invalid_argument("Invalid login collections");
     for(auto& [path,profile]:d["project_profiles"].items()){
         if(path.empty()||path.size()>4096||!profile.is_object())throw std::invalid_argument("Invalid wallpaper profile");
@@ -120,6 +132,8 @@ fs::path prepare(const json& document,const Item& item,const json& desktop,const
         d["project"]=project.string();d["assets"]=item.origin=="local"&&item.type!="scene"?project.string():assetsPath();
         if(!fs::is_directory(d["assets"].get<std::string>()))throw std::invalid_argument("Wallpaper Engine assets are unavailable");
         try{auto rows=capture({"hyprctl","monitors","-j"});if(!rows.empty()){d["monitors"]=json::array();for(auto& row:json::parse(rows.front())){json screen;for(auto key:{"name","width","height","x","y","scale","transform"})if(row.contains(key))screen[key]=row[key];d["monitors"].push_back(screen);}}}catch(...){}
+        const auto screens=parseDisplays(d.value("monitors",json::array()));
+        d["render_limit"]=loginLimit(loginOutput(screens,d),desktop,d,item.path);
         d["language"]=desktop.value("language",std::string("en"));d["outputs"]=outputs;d["title"]=item.title;d["renderer"]=fs::read_symlink("/proc/self/exe").string();
         // Seed the first login with the publishing desktop's session. The last
         // successful greetd login takes precedence on subsequent boots.
@@ -137,15 +151,18 @@ fs::path prepare(const json& document,const Item& item,const json& desktop,const
                 auto source=sourceFor(d,output);auto found=std::find_if(library.begin(),library.end(),[&](const Item& candidate){return candidate.path==source;});
                 const Item* selected=source==item.path?&item:found==library.end()?nullptr:&*found;if(!selected||!supported(*selected))throw std::invalid_argument("Wallpaper is unsupported for native login");
                 auto child=d;child["source"]=source;auto image=imageProfile(d,output);child["mode"]="mirror";child["profiles"][source]=image;child.erase("prepared_wallpapers");
-                auto file=prepare(child,*selected,desktop,{output},{},dir);auto record=readJson(file);d["prepared_wallpapers"][output]={{"source",source},{"project",record["project"]},{"assets",record["assets"]},{"profile_file",record["profile_file"]},{"image_profile",image},{"title",selected->title}};
+                auto file=prepare(child,*selected,desktop,{output},{},dir);auto record=readJson(file);d["prepared_wallpapers"][output]={{"source",source},{"project",record["project"]},{"assets",record["assets"]},{"profile_file",record["profile_file"]},{"image_profile",image},{"render_limit",loginLimit(loginOutput(screens,d,output),desktop,d,source)},{"title",selected->title}};
                 if(selected->type=="scene")d["assets"]=record["assets"];
             }
         }
+        d.erase("resolutions"); // Publish resolved limits only, without library paths.
         d["source"]=item.path;writeJson(dir/"login.json",d);return dir/"login.json";
     }catch(...){std::error_code ec;fs::remove_all(dir,ec);throw;}
 }
 std::vector<std::string> renderArguments(const json& d,bool windowed){
     std::vector<std::string> a={d.at("renderer"),"--assets-dir",d.at("assets"),"--fps",std::to_string(d.value("fps",60)),"--volume",d.value("muted",true)?"0":"100","--no-audio-processing","--disable-parallax","--no-fullscreen-pause","--lab-profile-file",d.at("profile_file"),"--lab-project",d.at("source")};
+    auto limit=d.value("render_limit",std::string());
+    if(!limit.empty())a.insert(a.end(),{"--lab-resolution",limit});
     if(d.contains("owner"))a.insert(a.end(),{"--lab-owner",d.at("owner").dump()});
     auto image=d.value("image_profile",imageProfile(d));a.insert(a.end(),{"--lab-position",image.dump()});
     auto project=d.at("project").get<std::string>();auto profile=readJson(d.at("profile_file").get<std::string>()).value(d.value("source",std::string()),json::object());

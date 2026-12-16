@@ -7,9 +7,33 @@ int lab_login_system_active(){if(getenv("WALLPAPER_LAB_UI_READ_ONLY"))return 0;t
 int lab_login_restore(){
     if(getenv("WALLPAPER_LAB_UI_READ_ONLY"))return 0;
     if(loginJob.valid())return 0;loginNotice="Attendi la fine del caricamento";
-    loginJob=std::async(std::launch::async,[]{auto installed=readJson("/usr/local/lib/wallpaper-lab-login/installed.json");auto helper=fs::read_symlink("/proc/self/exe").parent_path()/"login_deploy.py";auto response=capture({"pkexec","/usr/bin/python3",helper.string(),"rollback",installed.at("backup")});if(response.empty())throw std::runtime_error("Native login restoration failed");auto result=json::parse(response.front());if(!result.value("ok",false))throw std::runtime_error(result.value("error",std::string("Native login restoration failed")));result["disable"]=true;return result;});return 1;
+    loginJob=std::async(std::launch::async,[]{auto installed=readJson("/usr/local/lib/wallpaper-lab-login/installed.json");auto helper=fs::read_symlink("/proc/self/exe").parent_path()/"login_deploy.py";auto response=capture({"pkexec","/usr/bin/python3",helper.string(),"rollback",installed.at("backup")},true);if(response.empty()||response.front().empty())throw std::runtime_error("Native login restoration failed");auto result=json::parse(response.front());if(!result.value("ok",false))throw std::runtime_error(result.value("error",std::string("Native login restoration failed")));result["disable"]=true;return result;});return 1;
 }
 int lab_login_enable(int enabled){if(!enabled&&lab_login_system_active())return lab_login_restore();return guarded([&]{ensureLogin();loginDocument["enabled"]=bool(enabled);loginChangedNow();login::save(loginDocument);loginDirty=false;});}
+static bool loginPackagesMissing(){
+    return access("/usr/bin/greetd",X_OK)!=0||access("/usr/bin/agreety",X_OK)!=0;
+}
+static std::chrono::steady_clock::time_point loginDependencyCheck;
+int lab_login_dependencies_missing(){
+    static bool missing=false;
+    const auto now=std::chrono::steady_clock::now();
+    if(now>=loginDependencyCheck){
+        missing=loginPackagesMissing();
+        loginDependencyCheck=now+std::chrono::seconds(2);
+    }
+    return missing;
+}
+int lab_login_install_dependencies(){
+    if(getenv("WALLPAPER_LAB_UI_READ_ONLY")||loginJob.valid()||!lab_login_enabled()||!loginPackagesMissing())return 0;
+    loginNotice="Download dipendenze...";
+    loginJob=std::async(std::launch::async,[]{
+        // Only the system package manager runs as root, with fixed package names.
+        auto result=capture({"/usr/bin/pkexec","--disable-internal-agent","/usr/bin/pacman","-S","--needed","--noconfirm","greetd","greetd-agreety"});
+        if(result.empty()||loginPackagesMissing())throw std::runtime_error("Login dependency installation failed");
+        return json{{"dependencies",true}};
+    });
+    return 1;
+}
 int lab_login_selected(){ensureLogin();auto source=login::sourceFor(loginDocument);for(size_t i=0;i<items.size();i++)if(items[i].path==source)return i;return -1;}
 const char* lab_login_reason(int i){static std::string reason;if(i<0||i>=int(items.size()))return "";reason=items[i].reason.empty()?lab_tr(login::unsupportedReason(items[i]).c_str()):localizedDiagnostic(items[i].reason);return reason.c_str();}
 int lab_login_move(int widget,float x,float y){return guarded([&]{ensureLogin();auto position=login::snapPosition(loginDocument,widget,x,y);auto& w=loginDocument["widgets"][login::widgets.at(widget)];if(w["x"]==position[0]&&w["y"]==position[1])return;w["x"]=position[0];w["y"]=position[1];loginChangedNow();});}
@@ -76,19 +100,20 @@ static void pollLoginStill(){
  if(!loginStillJob.valid()||loginStillJob.wait_for(std::chrono::seconds(0))!=std::future_status::ready)return;
  try{auto result=loginStillJob.get();if(result.value("ok",false))loginStillStatus="Fotogramma della scena";else{loginStillFailed.insert(result.at("key"));loginStillStatus="Miniatura del Workshop";}}catch(...){loginStillStatus="Miniatura del Workshop";}
 }
-const char* lab_login_still(int index){
+const char* lab_login_still(int index,int monitor){
  static std::string path;pollLoginStill();path.clear();if(index<0||index>=int(items.size())||!login::supported(items[index]))return path.c_str();
  const auto& item=items[index];
  if(item.type=="video" && !item.width && startupVideos.valid())return path.c_str();
  auto profiles=login::projectProfile(loginDocument,item.path,placements).value("properties",json::object());
  const auto& variants=loginDocument.at("variants");
- // Invalidate stills captured against the legacy 640x480 backing surface.
- auto key="v2-"+std::to_string(std::hash<std::string>{}(item.path+profiles.dump()+variants.value(item.path,json::object()).dump()+std::to_string(item.width)+"x"+std::to_string(item.height)));auto destination=stateDir()/"login-screen/stills"/(key+".png");
+ const auto connector=monitor>=0&&monitor<int(displayData.size())?displayData[monitor].name:std::string();
+ const auto limit=loginLimit(loginOutput(displayData,loginDocument,connector),settings,loginDocument,item.path);
+ auto key="v3-"+std::to_string(std::hash<std::string>{}(limit+"|"+item.path+profiles.dump()+variants.value(item.path,json::object()).dump()+std::to_string(item.width)+"x"+std::to_string(item.height)));auto destination=stateDir()/"login-screen/stills"/(key+".png");
  if(fs::is_regular_file(destination)){path=destination.string();return path.c_str();}
  if(loginStillJob.valid()||loginStillFailed.contains(key))return path.c_str();
  auto desktop=settings;auto config=login::defaults();config["source"]=item.path;config["mode"]="mirror";config["variants"]=variants;config["project_profiles"]=loginDocument["project_profiles"];
  loginStillStatus="Attendi la fine del caricamento";
- loginStillJob=std::async(std::launch::async,[item,desktop,config,key,destination]{
+ loginStillJob=std::async(std::launch::async,[item,desktop,config,key,destination,limit]{
   json process;LoginScratch scratch;auto& dir=scratch.dir;
   try{
    auto file=login::prepare(config,item,desktop,{"default"});dir=file.parent_path();
@@ -97,7 +122,7 @@ const char* lab_login_still(int index){
    LoginScratch frames{feedDir()/"login-captures"/dir.filename()};
    fs::create_directories(frames.dir);
    auto d=readJson(file);d["owner"]={{"pid",getpid()},{"start",startTime(getpid())},{"exe",executable()}};
-   d["fps"]=30;auto args=login::renderArguments(d,true);args.insert(args.begin()+1,"--render");
+   d["fps"]=30;d["render_limit"]=limit;auto args=login::renderArguments(d,true);args.insert(args.begin()+1,"--render");
    int width=item.width>0?item.width:1920,height=item.height>0?item.height:1080;double factor=std::min({1.,1280./width,720./height});width=std::max(32,int(width*factor));height=std::max(32,int(height*factor));
    auto geometry=std::find(args.begin(),args.end(),"--window");*(geometry+1)="0x0x"+std::to_string(width)+"x"+std::to_string(height);
    args.insert(args.end(),{"--lab-hidden","--lab-feed-dir",frames.dir.string()});std::vector<char*> av;for(auto& arg:args)av.push_back(arg.data());av.push_back(nullptr);
@@ -171,9 +196,19 @@ int lab_login_publish(){
     if(getenv("WALLPAPER_LAB_UI_READ_ONLY"))return 0;
     if(loginJob.valid())return 0;int selected=lab_login_selected();if(selected<0||!lab_login_save())return 0;
     auto config=loginDocument;auto item=items[selected];auto desktop=settings;auto outputs=monitors;auto catalog=items;loginNotice="Attendi la fine del caricamento";
-    loginJob=std::async(std::launch::async,[config,item,desktop,outputs,catalog]{auto file=login::prepare(config,item,desktop,outputs,catalog);LoginScratch scratch{file.parent_path()};auto helper=fs::read_symlink("/proc/self/exe").parent_path()/"login_deploy.py";
-        auto invoke=[&](std::vector<std::string> args){auto response=capture(args);if(response.empty())throw std::runtime_error("Native login publication failed");auto result=json::parse(response.front());if(!result.value("ok",false))throw std::runtime_error(result.value("error",std::string("Native login publication failed")));return result;};
-        auto prepared=invoke({"python3",helper.string(),"prepare",file.string()});writeJson(stateDir()/"login-screen/publication.json",prepared);
+    loginJob=std::async(std::launch::async,[config,item,desktop,outputs,catalog]{
+        auto helper=fs::read_symlink("/proc/self/exe").parent_path()/"login_deploy.py";
+        auto invoke=[&](std::vector<std::string> args){
+            auto response=capture(args,true);
+            if(response.empty()||response.front().empty())throw std::runtime_error("Native login publication failed");
+            auto result=json::parse(response.front());
+            if(!result.value("ok",false))throw std::runtime_error(result.value("error",std::string("Native login publication failed")));
+            return result;
+        };
+        invoke({"/usr/bin/python3",helper.string(),"check"});
+        auto file=login::prepare(config,item,desktop,outputs,catalog);
+        LoginScratch scratch{file.parent_path()};
+        auto prepared=invoke({"/usr/bin/python3",helper.string(),"prepare",file.string()});
         auto result=invoke({"pkexec","/usr/bin/python3",helper.string(),"install",prepared.at("package")});result["draft"]=config;return result;});return 1;
 }
 void lab_login_poll(){
@@ -181,8 +216,19 @@ void lab_login_poll(){
     if(loginDirty&&std::chrono::steady_clock::now()-loginChanged>std::chrono::milliseconds(350))lab_login_save();
     if(!loginPreviewProcess.empty()&&!owned(loginPreviewProcess))lab_login_stop_preview();
     if(loginJob.valid()&&loginJob.wait_for(std::chrono::seconds(0))==std::future_status::ready){
-        try{auto result=loginJob.get();if(result.contains("preview")){lab_login_stop_preview();loginPreviewProcess=result["preview"];loginPreviewDirectory=result["directory"].get<std::string>();loginNotice="Anteprima";}
+        try{auto result=loginJob.get();
+            if(result.value("dependencies",false)){
+                loginDependencyCheck={};
+                loginNotice="Dipendenze installate. Applica per attivare il login.";
+            }
+            else if(result.contains("preview")){lab_login_stop_preview();loginPreviewProcess=result["preview"];loginPreviewDirectory=result["directory"].get<std::string>();loginNotice="Anteprima";}
             else{if(result.value("disable",false)){loginDocument["enabled"]=false;loginChangedNow();lab_login_save();}loginNotice=result.value("next_boot",false)?(result.value("draft",json::object())==loginDocument?"Login salvato per il prossimo avvio.":"Bozza salvata. Applica per aggiornare il login all’avvio."):"Modifiche applicate e salvate.";writeJson(stateDir()/"login-screen/publication.json",result);}}
-        catch(const std::exception& e){errorMessage=e.what();loginNotice="Operazione non riuscita. Dettagli nel registro.";std::cerr<<"Native login: "<<e.what()<<'\n';try{writeJson(stateDir()/"login-screen/error.json",{{"error",errorMessage}});}catch(...){};}
+        catch(const std::exception& e){
+            errorMessage=e.what();
+            if(errorMessage=="Login dependency installation failed")loginNotice="Installazione non completata. Riprova.";
+            else if(errorMessage.starts_with("Missing login commands:")&&(errorMessage.find("greetd")!=std::string::npos||errorMessage.find("agreety")!=std::string::npos))
+                loginNotice="Installa greetd e greetd-agreety";
+            else loginNotice="Operazione non riuscita. Dettagli nel registro.";
+            std::cerr<<"Native login: "<<e.what()<<'\n';try{writeJson(stateDir()/"login-screen/error.json",{{"error",errorMessage}});}catch(...){};}
     }
 }

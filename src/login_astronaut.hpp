@@ -5,6 +5,13 @@ namespace lab::login {
 // All action hit regions use the same normalized rectangles as their drawing.
 using Rect=std::array<double,4>;
 struct ActionRegion { int action; Rect rect; };
+inline std::vector<ActionRegion> baseActions(const json& d){
+    auto r=widgetRect(d,2);
+    std::vector<ActionRegion> result;
+    if(d["widgets"]["login"].value("base_system_buttons",true))
+        for(int n=0;n<4;n++)result.push_back({10+n,{r[0]+r[2]*(.10+.20*n),r[1]+r[3]*.855,r[2]*.20,r[3]*.13}});
+    return result;
+}
 inline bool astronaut(const json& d){return d["widgets"]["login"].value("layout",std::string("base"))=="astronaut";}
 inline std::vector<ActionRegion> astronautControls(const json& d){
     auto r=widgetRect(d,2);auto& w=d["widgets"]["login"];auto& a=w["astronaut"];

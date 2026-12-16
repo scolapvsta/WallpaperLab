@@ -14,11 +14,27 @@ int main(int argc,char** argv){
     try{
         auto presets=listPresets(false);check(presets.size()==10,"Missing bundled Astronaut presets");
         auto base=validate(defaults());base["source"]="user-wallpaper";base["mode"]="single";base["wallpapers"]["DP-2"]="another-wallpaper";base["fps"]=90;
+        CanvasState sample;sample.preview=false;sample.username="Alice";sample.focus=0;
+        for(auto action:baseActions(base)){
+            auto r=action.rect;
+            check(hit(base,r[0]+r[2]/2,r[1]+r[3]/2,&sample)==action.action,"Base system button mismatch");
+        }
+        auto formOnly=base;formOnly["widgets"]["login"]["base_system_buttons"]=false;
+        check(baseActions(formOnly).empty(),"Disabled actions still clickable");
+        auto motionTest=Motion{};
+        motionTest.inserted(4,1,0);motionTest.sample(sample,1.05,.28);
+        check(sample.userProgress.size()==5&&sample.userProgress[3]==1&&sample.userProgress.back()<1,"Prefilled username timing");
+        auto moving=draw(base,1280,720,sample,1795088040);
+        sample.userProgress.clear();
+        check(moving.rgba!=draw(base,1280,720,sample,1795088040).rgba,"Username insertion did not animate");
+        motionTest.sample(sample,1.5,.28);
+        check(motionTest.userBirths.empty(),"Settled animation retained timing");
         for(auto& preset:presets){
             auto d=applyPreset(base,preset,false);check(astronaut(d)&&d["source"]==base["source"]&&d["fps"]==90&&d["wallpapers"]==base["wallpapers"],"UI preset changed wallpaper settings");
             check(d["widgets"].size()==3,"Preset resurrected removed widgets");
             auto roundTrip=applyPreset(base,makePreset(d,"Edited",false),false);check(d==roundTrip,"Native design lost settings on save/load");
             CanvasState state;state.preview=false;state.focus=1;state.caret=true;state.session="Hyprland";
+            check(d["widgets"]["login"]["astronaut"]["system_buttons"],"Bundled system buttons missing");
             for(auto& c:astronautControls(d)){auto r=c.rect;check(hit(d,r[0]+r[2]/2,r[1]+r[3]/2,&state)==c.action,"Astronaut action/hit mismatch");}
             state.menuOpen=true;state.sessions={"First","Second","Third"};auto menu=sessionMenuRect(d,3);check(hit(d,menu[0]+menu[2]/2,menu[1]+menu[3]/2,&state)==101,"Astronaut session menu mismatch");state.menuOpen=false;
             state.keyboardOpen=true;for(auto& key:keyboardControls(d)){auto r=key.rect;check(hit(d,r[0]+r[2]/2,r[1]+r[3]/2,&state)==key.action,"Virtual keyboard hit mismatch");}state.keyboardOpen=false;
@@ -52,7 +68,7 @@ int main(int argc,char** argv){
                 check(maximum<=2,"Cropped animation differs from the full canvas beyond rounding tolerance");
             }
         }
-        Motion motion;CanvasState animated;animated.focus=1;animated.input="xx";motion.inserted(0,1);motion.inserted(1,1.1);motion.sample(animated,1.14,.28);check(animated.dotProgress[0]>animated.dotProgress[1]&&animated.dotProgress[1]>0,"Rapid typing restarted earlier dots");motion.erased(0);check(motion.births.size()==1&&motion.births.front()==1.1,"Masked deletion lost timing index");motion.clear();check(motion.births.empty(),"Password timings survived clear");check(dotGrowth(0)==0&&dotGrowth(.7)>1&&std::abs(dotGrowth(1)-1)<1e-6,"Dot pulse has wrong endpoints");
+        Motion motion;CanvasState animated;animated.focus=1;animated.input="xx";motion.inserted(0,1);motion.inserted(1,1.1);motion.sample(animated,1.14,.28);check(animated.dotProgress[0]>animated.dotProgress[1]&&animated.dotProgress[1]>0,"Rapid typing restarted earlier dots");motion.erased(0);check(motion.births.size()==1&&motion.births.front()==1.1,"Masked deletion lost timing index");motion.clear();check(motion.births.empty(),"Password timings survived clear");check(dotGrowth(0)>.5&&dotGrowth(.24)>1.3&&dotGrowth(.54)<1&&dotGrowth(.7)>1&&std::abs(dotGrowth(1)-1)<1e-6,"Dot pulse has wrong endpoints");
         auto original=presets.front(),edited=applyPreset(base,original,false);edited["widgets"]["clock"]["color"]="#123456";auto source=readJson(original["file"]);savePreset(edited,original["name"],false);auto list=listPresets(false);check(list.size()==10&&!list.front()["bundled"].get<bool>(),"Personal override duplicated bundled preset");check(readJson(original["file"])==source,"Saving a preset modified shipped designs");check(applyPreset(base,list.front(),false)["widgets"]["clock"]["color"]=="#123456","Personal override did not load");
         bool rejected=false;try{edited["widgets"]["login"]["astronaut"]["blur"]=1e9;validate(edited);}catch(...){rejected=true;}check(rejected,"Invalid backdrop accepted");
         fs::remove_all(temporary);std::cout<<"10 Astronaut presets: scope, persistence, overrides, welcome text, partial motion redraws, geometry, actions, palette and four output sizes passed\n";

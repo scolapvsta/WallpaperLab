@@ -68,18 +68,21 @@ inline std::vector<RenderSize> renderSizes(RenderSize screen) {
         {5120,2160},{3440,1440},{2560,1080},{5120,1440},{3840,1080},{2560,720}
     };
     if(screen.height>screen.width)for(auto& s:sizes)std::swap(s.width,s.height);
-    const auto ratio=screen.ratio();
-    auto rank=[&](RenderSize s){
-        if(s.ratio()!=ratio)return 2;
-        return s.width<=screen.width && s.height<=screen.height?0:1;
-    };
-    std::stable_sort(sizes.begin(),sizes.end(),[&](auto a,auto b){return rank(a)<rank(b);});
+    std::stable_sort(sizes.begin(),sizes.end(),[](auto a,auto b){return a.width*a.height>b.width*b.height;});
     return sizes;
 }
 
+inline RenderOutput loginOutput(const std::vector<Display>& displays,const json& d,std::string connector={}){
+    if(d.value("mode",std::string())!="single")return renderOutput(displays,d);
+    if(connector.empty())connector=d.value("output",std::string());
+    for(const auto& screen:displays)if(screen.name==connector)return {connector,{screen.width,screen.height}};
+    if(connector.empty()&&!displays.empty())return {displays.front().name,{displays.front().width,displays.front().height}};
+    return {connector,{}};
+}
+
 // Each independent connector and each shared layout has a separate preference.
-inline std::string savedLimit(const json& doc,const std::string& output){
-    auto limits=doc.find("render_limits");
+inline std::string savedLimit(const json& doc,const std::string& output,const char* key="render_limits"){
+    auto limits=doc.find(key);
     if(limits==doc.end() || !limits->is_object())return {};
     auto value=limits->find(output);
     return value!=limits->end() && value->is_string()?value->get<std::string>():std::string();
@@ -92,5 +95,53 @@ inline std::string renderLimit(const RenderOutput& output,const json& prefs,cons
     if(choice=="original")return prefs.value("lightweight",false)?"original":"";
     for(auto size:renderSizes(output.size))if(size.id()==choice)return choice;
     return {};
+}
+
+inline std::string loginLimit(const RenderOutput& output,const json& prefs,const json& document,const std::string& source){
+    auto profiles=document.find("resolutions");
+    static const json empty=json::object();
+    const auto& profile=profiles!=document.end()&&profiles->contains(source)?profiles->at(source):empty;
+    return renderLimit(output,prefs,profile);
+}
+
+struct ResolutionMenu {
+    std::vector<std::string> ratios,ids;
+    int ratioIndex=0,selected=0;
+    ResolutionMenu(const RenderOutput& output,const json& doc,bool local){
+        auto sizes=renderSizes(output.size);
+        auto choice=savedLimit(doc,output.key);
+        if(choice.empty()&&!local)choice=doc.value("lightweight",false)?"auto":"original";
+        auto filter=savedLimit(doc,output.key,"render_ratios");
+        for(auto size:sizes){
+            auto ratio=size.ratio();
+            if(std::find(ratios.begin(),ratios.end(),ratio)==ratios.end())ratios.push_back(ratio);
+            if(size.id()==choice)filter=ratio;
+        }
+        auto index=std::find(ratios.begin(),ratios.end(),filter);
+        if(index==ratios.end())index=std::find(ratios.begin(),ratios.end(),output.size.ratio());
+        if(index!=ratios.end())ratioIndex=index-ratios.begin();
+        if(local)ids.push_back("");
+        ids.push_back("auto");ids.push_back("original");
+        for(auto size:sizes)if(size.ratio()==ratios[ratioIndex])ids.push_back(size.id());
+        auto at=std::find(ids.begin(),ids.end(),choice);
+        if(at!=ids.end())selected=at-ids.begin();
+    }
+};
+inline void setResolution(json& doc,const RenderOutput& output,std::string value,std::string ratio){
+    if(!doc.is_object())doc=json::object();
+    if(!value.empty()&&value!="auto"&&value!="original"){
+        auto sizes=renderSizes(output.size);
+        auto match=std::find_if(sizes.begin(),sizes.end(),[&](auto s){return s.id()==value;});
+        if(match==sizes.end())throw std::invalid_argument("Invalid render resolution");
+        ratio=match->ratio();
+    }
+    auto& limits=doc["render_limits"];
+    if(!limits.is_object())limits=json::object();
+    if(value.empty())limits.erase(output.key);else limits[output.key]=value;
+    if(!ratio.empty()){
+        auto& ratios=doc["render_ratios"];
+        if(!ratios.is_object())ratios=json::object();
+        ratios[output.key]=ratio;
+    }
 }
 }
