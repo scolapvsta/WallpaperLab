@@ -4,6 +4,7 @@
 namespace lab::login {
 struct Session {std::string id,name;std::vector<std::string> command,environment;};
 std::vector<Session> sessions(const fs::path& directory="/usr/share/wayland-sessions");
+std::string sessionCommand(const Session& session,bool journalAvailable);
 class Auth {
     int fd=-1;
     std::future<json> job;

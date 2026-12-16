@@ -10,6 +10,12 @@ using namespace lab;using namespace lab::login;
 void check(bool ok,const char* message){if(!ok)throw std::runtime_error(message);}
 void await(Auth& a,Auth::Phase phase){auto end=std::chrono::steady_clock::now()+std::chrono::seconds(3);while(a.busy()&&std::chrono::steady_clock::now()<end){a.poll();std::this_thread::sleep_for(std::chrono::milliseconds(1));}check(a.phase==phase,"Unexpected authentication phase");}
 int main(){
+ Session hypr{"hyprland.desktop","Hyprland",{"/usr/bin/start-hyprland","--","a b; echo unsafe"},{}};
+ const std::string plain="'/usr/bin/start-hyprland' '--' 'a b; echo unsafe'";
+ check(sessionCommand(hypr,true)=="/usr/bin/systemd-cat --identifier=wallpaper-lab-hyprland -- "+plain,"Visible Hyprland console or broken quoting");
+ check(sessionCommand(hypr,false)==plain,"Missing journal should preserve the original command");
+ check(sessionCommand(Session{"","",{"Hyprland"},{}},true).starts_with("/usr/bin/systemd-cat "),"Direct compositor start");
+ check(sessionCommand(Session{"","",{"uwsm","start"},{}},true)=="'uwsm' 'start'","Managed sessions must be left alone");
  auto path=fs::temp_directory_path()/("lab-auth-"+std::to_string(getpid()));int listener=socket(AF_UNIX,SOCK_STREAM,0);sockaddr_un address{};address.sun_family=AF_UNIX;strcpy(address.sun_path,path.c_str());check(bind(listener,(sockaddr*)&address,sizeof(address))==0,"bind");listen(listener,1);
  std::exception_ptr failure;std::thread server([&]{try{
   int client=accept(listener,nullptr,nullptr);

@@ -100,7 +100,7 @@ Item paletteItem(const json& prefs){
  auto found=std::find_if(items.begin(),items.end(),[&](const Item& candidate){return candidate.path==source.value("path",std::string());});
  return found==items.end()?Item{}:*found;
 }
-void syncCaelestia(const Item& item,const json& prefs,bool alreadyLocked=false){
+void syncCaelestia(const Item& item,const json& prefs,bool alreadyLocked=false,bool reuseFrame=false){
  if(!prefs.value("caelestia_enabled",false)||item.path.empty())return;
  auto sourcePrefs=paletteSelection(prefs);auto source=selectedRunning(sourcePrefs);
  if(!owned(source)||source.value("path",std::string())!=item.path)return;
@@ -120,10 +120,48 @@ void syncCaelestia(const Item& item,const json& prefs,bool alreadyLocked=false){
  try{
   // Prefer the actual rendered frame, including crop and image adjustments.
   // Fall back to the author's thumbnail when a paused renderer has no frame.
-  auto process=selectedRunning(sourcePrefs);if(owned(process)&&process.value("path",std::string())==item.path){int screen=std::clamp(sourcePrefs.value("screen",0),0,std::max(0,(int)monitors.size()-1));writeJson(feedDir()/"request.json",{{"path",item.path},{"output",monitors.empty()?"":monitors[screen]}});auto requested=fs::last_write_time(feedDir()/"request.json");for(int tries=0;tries<10;tries++){std::this_thread::sleep_for(std::chrono::milliseconds(40));try{auto frame=feedFrame(monitors.empty()?"":monitors[screen]);if(fs::last_write_time(frame)<requested)continue;std::ifstream input(frame,std::ios::binary);uint32_t header[5]={};input.read((char*)header,20);if(header[0]!=0x574c4631||header[1]!=process.at("pid").get<uint32_t>()||header[2]<1||header[3]<1||uint64_t(header[2])*header[3]>40000000)continue;std::vector<char> pixels(size_t(header[2])*header[3]*3);input.read(pixels.data(),pixels.size());if(!input)continue;
-  if(monitors.size()==1&&startupEnabled())
-      cacheSessionFrame(stateDir()/"startup-frame.bin",item.path,header[2],header[3],pixels.data());
-  capturedArtwork=stateDir()/"integrations"/("artwork-"+std::to_string(getpid())+"-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count())+".ppm");fs::create_directories(capturedArtwork.parent_path());std::ofstream ppm(capturedArtwork,std::ios::binary);ppm<<"P6\n"<<header[2]<<" "<<header[3]<<"\n255\n";ppm.write(pixels.data(),pixels.size());break;}catch(...){} }}
+  const int screen=std::clamp(sourcePrefs.value("screen",0),0,std::max(0,(int)monitors.size()-1));
+  const auto output=monitors.empty()?std::string():monitors[screen];
+  const bool cache=!reuseFrame&&monitors.size()==1&&startupEnabled();
+  auto stamp=std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
+  json request={{"path",item.path},{"output",output}};
+  if(cache)request["startup_frame"]=stamp;
+  const auto sample=feedDir()/("startup-"+outputKey(output)+".bin");
+  writeJson(feedDir()/"request.json",request);
+  auto requested=fs::last_write_time(feedDir()/"request.json");
+  for(int tries=0;tries<14;++tries){
+   std::this_thread::sleep_for(std::chrono::milliseconds(32));
+   std::error_code ec;
+   auto frame=cache?sample:feedFrame(output);
+   if(fs::last_write_time(frame,ec)<requested||ec)continue;
+   std::ifstream input(frame,std::ios::binary);
+   uint32_t header[5]={};
+   if(!input.read((char*)header,20)||header[0]!=0x574c4631||header[1]!=source.at("pid").get<uint32_t>())continue;
+   const unsigned w=header[2],h=header[3];
+   if(!w||!h||uint64_t(w)*h>2560*1440)continue;
+   std::vector<char> pixels(size_t(w)*h*3);
+   if(!input.read(pixels.data(),pixels.size()))continue;
+   if(cache){
+    fs::remove(sample,ec);
+    if(startupEnabled())cacheSessionFrame(stateDir()/"startup-frame.bin",item.path,w,h,pixels.data());
+   }
+   // The palette generator samples just 96 px. Keep its temporary file small.
+   const unsigned stride=std::max(1u,(std::max(w,h)+639)/640);
+   capturedArtwork=stateDir()/"integrations"/("artwork-"+std::to_string(getpid())+"-"+stamp+".ppm");
+   fs::create_directories(capturedArtwork.parent_path());
+   std::ofstream ppm(capturedArtwork,std::ios::binary);
+   ppm<<"P6\n"<<(w+stride-1)/stride<<" "<<(h+stride-1)/stride<<"\n255\n";
+   if(stride==1)ppm.write(pixels.data(),pixels.size());
+   else{
+    std::vector<char> row(((w+stride-1)/stride)*3);
+    for(unsigned y=0;y<h;y+=stride){
+     for(unsigned x=0;x<w;x+=stride)
+      std::memcpy(row.data()+3*(x/stride),pixels.data()+3*(y*w+x),3);
+     ppm.write(row.data(),row.size());
+    }
+   }
+   break;
+  }
  }catch(...){}
  try{if(!fs::is_regular_file(stateDir()/"integrations/caelestia-runtime.json"))prepareCaelestia();std::unique_ptr<ControllerLock> publicationLock;bool published=updateCaelestia(capturedArtwork.empty()?item.preview:capturedArtwork.string(),true,[&]{if(!alreadyLocked)try{publicationLock=std::make_unique<ControllerLock>();}catch(...){return false;}auto latest=loadSettings();if(!latest.value("caelestia_enabled",false)||latest.value("caelestia_palette",0)!=prefs.value("caelestia_palette",0)||latest.value("caelestia_mode",0)!=prefs.value("caelestia_mode",0))return false;if(latest.value("caelestia_output",std::string())!=prefs.value("caelestia_output",std::string()))return false;auto active=selectedRunning(paletteSelection(latest));return owned(active)&&active.value("path",std::string())==item.path;},prefs.value("caelestia_palette",0),prefs.value("caelestia_mode",0));if(published){std::lock_guard statusLock(integrationStatusMutex);writeJson(stateDir()/"integration-status.json",{{"ok",true}});}}
  catch(const std::exception& e){try{std::lock_guard statusLock(integrationStatusMutex);writeJson(stateDir()/"integration-status.json",{{"ok",false},{"error",e.what()}});}catch(...){}}
@@ -280,8 +318,10 @@ std::string launch(Item item,json prefs,bool preview,int direction=0,int startup
             if(owned(active)&&active.value("path",std::string())==item.path)return {};
         }
         SessionFrame firstFrame;
+        bool displayed=false;
         if(atLogin&&monitors.size()==1&&prefs.value("caelestia_enabled",false)&&!usesAwww(item,prefs)){
-            if(firstFrame.show(stateDir()/"startup-frame.bin",item.path))
+            displayed=firstFrame.show(stateDir()/"startup-frame.bin",item.path);
+            if(displayed)
                 std::cerr<<"Wallpaper Lab: startup frame submitted\n";
         }
         auto args=renderArgs(item,prefs,preview);
@@ -344,7 +384,7 @@ std::string launch(Item item,json prefs,bool preview,int direction=0,int startup
             catch(...){if(!atLogin)writeJson(configDir()/"settings.json",oldPrefs);throw;}
             stop(victim,!usesAwww(item,prefs));
             if(!transitionGate.empty()){try{writeJson(transitionGate,{{"time_ns",std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count()}});}catch(const std::exception& e){std::cerr<<"Transition start signal: "<<e.what()<<"\n";}if(prefs.value("caelestia_enabled",false))std::this_thread::sleep_for(std::chrono::milliseconds(prefs.value("transition_duration",700)));}
-            syncCaelestia(paletteItem(prefs),prefs,true);
+            syncCaelestia(paletteItem(prefs),prefs,true,displayed);
             runWallpaperPostHook(item,prefs);
         }
         return {};
@@ -358,7 +398,8 @@ void init(bool popupOnly=false,bool probeVideos=false,bool interactive=false,boo
     settings=loadSettings();placements=loadPlacements();refreshRunning();
     if(!session){carousel=loadCarousel();shortcut=shortcutSettings();}
     if(interactive)startupRegistered=startupEnabled();
-    renderGpuList=lab::renderGpus();
+    // Session restoration only needs the device ID and driver, never UI labels.
+    renderGpuList=session?lab::renderGpus("/dev/dri/by-path","/sys/bus/pci/devices",{}):lab::renderGpus();
     setLanguage(languageIndex(settings.value("language",std::string("it"))));if(!session)resolveFonts(!popupOnly);
     auto result=capture({"hyprctl","monitors","-j"});
     // An XDG session may start while Hyprland is still mapping outputs.

@@ -46,11 +46,26 @@ void Auth::create(const std::string& username){
 }
 void Auth::respond(std::string response){if(phase!=Phase::Prompt)return;send({{"type","post_auth_message_response"},{"response",response}});explicit_bzero(response.data(),response.size());}
 void Auth::cancel(){if(!busy()){retryUsername.clear();send({{"type","cancel_session"}});}}
+std::string sessionCommand(const Session& session,bool journalAvailable){
+    // greetd joins cmd with spaces and runs it through /bin/sh on the login VT.
+    // Keep diagnostics in the journal and leave the controlling terminal intact.
+    if(session.command.empty())return {};
+    auto program=fs::path(session.command.front()).filename();
+    std::string command;
+    if(journalAvailable && (program=="start-hyprland"||program=="Hyprland"))
+        command="/usr/bin/systemd-cat --identifier=wallpaper-lab-hyprland --";
+    for(const auto& argument:session.command){
+        auto quoted=g_shell_quote(argument.c_str());
+        if(!command.empty())command+=' ';
+        command+=quoted;
+        g_free(quoted);
+    }
+    return command;
+}
 void Auth::start(const Session& session){
     if(phase!=Phase::Authenticated||session.command.empty())return;
-    // greetd joins cmd with spaces and executes it through /bin/sh. Preserve
-    // the trusted desktop entry's argument boundaries, including quoted paths.
-    std::string command;for(auto& argument:session.command){auto quoted=g_shell_quote(argument.c_str());if(!command.empty())command+=' ';command+=quoted;g_free(quoted);}
+    const bool journal=access("/usr/bin/systemd-cat",X_OK)==0 && access("/run/systemd/journal/stdout",W_OK)==0;
+    auto command=sessionCommand(session,journal);
     send({{"type","start_session"},{"cmd",json::array({command})},{"env",session.environment}});
 }
 void Auth::poll(){

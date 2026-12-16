@@ -1,6 +1,6 @@
 """Dedicated greetd compositor session with bounded startup and native fallback."""
 from pathlib import Path
-import json,os,re,signal,subprocess,sys,tempfile,time
+import json,os,re,signal,subprocess,sys,syslog,tempfile,time
 
 
 def compositor_config(bundle,inside_command):
@@ -37,6 +37,20 @@ def panel_device(drm=Path('/sys/class/drm'),devices=Path('/dev/dri')):
         device=devices/card
         return str(device) if device.exists() else None
     except OSError:return None
+
+
+def compositor_command(work,config):
+    # This private bus has no service directories. Portal and file-manager
+    # activation belong to the desktop and can outlive the greeter compositor.
+    bus=work/'greeter-bus.conf'
+    bus.write_text("""<busconfig>
+  <type>session</type><listen>unix:tmpdir=/tmp</listen><auth>EXTERNAL</auth>
+  <policy context="default">
+    <allow send_destination="*"/><allow receive_sender="*"/><allow own="*"/>
+  </policy>
+</busconfig>
+""")
+    return ['dbus-run-session','--config-file='+str(bus),'--','start-hyprland','--','--config',str(config)]
 
 
 def greeter_environment(work,state):
@@ -96,7 +110,7 @@ def inside(bundle):
                 if child.returncode==0 and 'WALLPAPER_LAB_LOGIN_STARTED' in (cache/'renderer.log').read_text():success=True;break
             finally:stop_child(child,identity)
     marker=cache/('session-started'if success else'failed');marker.touch(mode=0o600)
-    if success:print('Wallpaper Lab: authenticated, releasing greeter compositor',flush=True)
+    if success:syslog.syslog('Wallpaper Lab: authenticated, releasing greeter compositor')
     # End only this private compositor. greetd starts the authenticated session afterwards.
     subprocess.run(['hyprctl','eval','hl.dispatch(hl.dsp.exit())'],check=False,stdout=subprocess.DEVNULL)
     return 0 if success else 1
@@ -115,7 +129,7 @@ def main():
         cache=Path(os.environ['XDG_RUNTIME_DIR'])/'wallpaper-lab-login';cache.mkdir(mode=0o700,exist_ok=True)
         for name in ['session-started','failed','ready']:(cache/name).unlink(missing_ok=True)
         with(cache/'compositor.log').open('w')as log:
-            child=subprocess.Popen(['dbus-run-session','--','start-hyprland','--','--config',str(config)],env=env,stdout=log,stderr=log,start_new_session=True)
+            child=subprocess.Popen(compositor_command(work,config),env=env,stdout=log,stderr=log,start_new_session=True)
             try:identity=process_identity(child.pid)
             except OSError:identity=None
             if identity:
@@ -127,7 +141,7 @@ def main():
         marker=cache/'session-started'
         if marker.exists():
             marker.unlink()
-            print('Wallpaper Lab: greeter released, starting desktop session',flush=True)
+            syslog.syslog('Wallpaper Lab: greeter released, starting desktop session')
             return 0
     # If graphics cannot start, keep login possible on the allocated VT.
     os.execvp('agreety',['agreety','--cmd','/usr/bin/start-hyprland'])

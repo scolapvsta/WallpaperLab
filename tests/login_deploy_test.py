@@ -57,6 +57,12 @@ class LoginDeployment(unittest.TestCase):
         text=s.compositor_config(bundle,'/usr/bin/example');self.assertIn('2560x1440@144.003',text);self.assertIn('xwayland={enabled=false}',text);self.assertIn('hyprland.start',text);self.assertIn('1920x0',text);self.assertIn('enforce_permissions=true',text);self.assertIn('"screencopy", "deny"',text)
         (bundle/'login.json').write_text(json.dumps({'monitors':[{'name':'DP-1','width':-1,'height':1,'x':0,'y':0}]}))
         with self.assertRaises(ValueError):s.compositor_config(bundle,'example')
+    def test_private_bus(self):
+        config=self.root/'hyprland.lua'
+        command=s.compositor_command(self.root,config)
+        self.assertIn('--config-file='+str(self.root/'greeter-bus.conf'),command)
+        self.assertNotIn('servicedir',(self.root/'greeter-bus.conf').read_text())
+        self.assertEqual(command[-4:],['start-hyprland','--','--config',str(config)])
     def test_greeter_isolation(self):
         drm=self.root/'drm';devices=self.root/'devices'
         devices.mkdir();(devices/'card1').touch()

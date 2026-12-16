@@ -1,4 +1,7 @@
 #include "session_frame.hpp"
+#include "desktop_surface.hpp"
+#include <turbojpeg.h>
+#include <memory>
 #include <wayland-client.h>
 // The scanner emits a parameter named after a C++ keyword.
 #define namespace layer_namespace
@@ -14,11 +17,14 @@
 
 namespace lab {
 namespace {
-struct Header { uint32_t version,width,height,length; };
+// v1 held uncompressed 640x360 palette pixels. Never upscale that preview.
+struct Header { uint32_t version,width,height,length,bytes; };
+constexpr size_t maxBytes=4*1024*1024;
 bool valid(const Header& h){
-    return h.version==1 && h.width && h.height && h.width<=2048 && h.height<=2048 &&
-           h.width*h.height<=640*640 && h.length>0 && h.length<=4096;
+    return h.version==2 && h.width && h.height && h.width<=2560 && h.height<=2560 &&
+           h.width*h.height<=2560*1440 && h.length>0 && h.length<=4096;
 }
+using Codec=std::unique_ptr<void,decltype(&tj3Destroy)>;
 struct Globals {
     wl_compositor* compositor=nullptr;
     wl_shm* shm=nullptr;
@@ -42,14 +48,24 @@ void configure(void* ptr,zwlr_layer_surface_v1* surface,uint32_t serial,uint32_t
 }
 void cacheSessionFrame(const std::filesystem::path& file,const std::string& project,
                        unsigned width,unsigned height,const char* rgb){
-    Header header{1,width,height,uint32_t(project.size())};
-    if(!valid(header))return;
+    Header header{2,width,height,uint32_t(project.size()),0};
+    if(!valid(header)||!rgb)return;
+    Codec encoder(tj3Init(TJINIT_COMPRESS),tj3Destroy);
+    if(!encoder||tj3Set(encoder.get(),TJPARAM_QUALITY,94)||
+       tj3Set(encoder.get(),TJPARAM_SUBSAMP,TJSAMP_444))return;
+    unsigned char* compressed=nullptr;
+    size_t bytes=0;
+    int error=tj3Compress8(encoder.get(),reinterpret_cast<const unsigned char*>(rgb),
+                           width,0,height,TJPF_RGB,&compressed,&bytes);
+    std::unique_ptr<unsigned char,decltype(&tj3Free)> jpeg(compressed,tj3Free);
+    if(error||!bytes||bytes>maxBytes)return;
+    header.bytes=uint32_t(bytes);
     std::string tmp=file.string()+".XXXXXX";
     int fd=mkstemp(tmp.data());
     if(fd<0)return;
-    const auto count=ssize_t(width*height*3);
     bool ok=write(fd,&header,sizeof(header))==sizeof(header)&&
-            write(fd,project.data(),header.length)==header.length&&write(fd,rgb,count)==count;
+            write(fd,project.data(),header.length)==header.length&&
+            write(fd,jpeg.get(),bytes)==ssize_t(bytes);
     if(::close(fd)!=0||!ok||rename(tmp.c_str(),file.c_str())!=0)unlink(tmp.c_str());
 }
 SessionFrame::~SessionFrame(){close();}
@@ -64,9 +80,17 @@ bool SessionFrame::show(const std::filesystem::path& file,const std::string& pro
     std::string saved(header.length,'\0');
     if(!input.read(saved.data(),saved.size())||saved!=project)return false;
     const auto count=header.width*header.height;
-    std::vector<unsigned char> rgb(count*3);
-    if(!input.read(reinterpret_cast<char*>(rgb.data()),rgb.size()))return false;
+    if(!header.bytes||header.bytes>maxBytes)return false;
+    std::vector<unsigned char> jpeg(header.bytes);
+    if(!input.read(reinterpret_cast<char*>(jpeg.data()),jpeg.size()))return false;
+    Codec decoder(tj3Init(TJINIT_DECOMPRESS),tj3Destroy);
+    if(!decoder||tj3Set(decoder.get(),TJPARAM_STOPONWARNING,1)||
+       tj3DecompressHeader(decoder.get(),jpeg.data(),jpeg.size())||
+       tj3Get(decoder.get(),TJPARAM_JPEGWIDTH)!=int(header.width)||
+       tj3Get(decoder.get(),TJPARAM_JPEGHEIGHT)!=int(header.height))return false;
 
+    // Apply the same no-animation rule as the native renderer before mapping.
+    prepareDesktopSurface();
     // This short, private Wayland connection owns the temporary surface. The
     // renderer uses a separate connection and starts without waiting for a GPU.
     connection=wl_display_connect(nullptr);
@@ -80,7 +104,7 @@ bool SessionFrame::show(const std::filesystem::path& file,const std::string& pro
     auto region=wl_compositor_create_region(globals.compositor);
     wl_surface_set_input_region(surface,region);
     auto layer=zwlr_layer_shell_v1_get_layer_surface(globals.layers,surface,nullptr,
-        ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND,"wallpaper-lab-startup");
+        ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND,"wallpaper-lab-background");
     Size size;
     static const zwlr_layer_surface_v1_listener events={configure,[](void* data,zwlr_layer_surface_v1*){*static_cast<Size*>(data)={};}};
     zwlr_layer_surface_v1_add_listener(layer,&events,&size);
@@ -96,8 +120,11 @@ bool SessionFrame::show(const std::filesystem::path& file,const std::string& pro
     if(ftruncate(fd,bytes)){::close(fd);return false;}
     auto data=static_cast<uint32_t*>(mmap(nullptr,bytes,PROT_WRITE,MAP_SHARED,fd,0));
     if(data==MAP_FAILED){::close(fd);return false;}
-    for(unsigned i=0;i<count;++i)data[i]=0xff000000u|(rgb[3*i]<<16)|(rgb[3*i+1]<<8)|rgb[3*i+2];
+    // Decode directly into the Wayland buffer, with no second RGB canvas.
+    int error=tj3Decompress8(decoder.get(),jpeg.data(),jpeg.size(),
+                             reinterpret_cast<unsigned char*>(data),0,TJPF_BGRA);
     munmap(data,bytes);
+    if(error){::close(fd);return false;}
     auto pool=wl_shm_create_pool(globals.shm,fd,bytes);
     ::close(fd);
     auto buffer=wl_shm_pool_create_buffer(pool,0,header.width,header.height,header.width*4,WL_SHM_FORMAT_XRGB8888);

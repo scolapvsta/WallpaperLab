@@ -1,8 +1,8 @@
 # Current beta status
 
-Version **0.28.1-beta.1** repairs wallpaper restoration on plain Hyprland,
-provides an early wallpaper frame on supported Caelestia setups and reduces
-the services required by the dedicated greeter.
+Version **0.28.2-beta.1** routes Hyprland startup diagnostics to the journal,
+limits the private greeter bus to its own clients and replaces the small palette
+preview with a higher-resolution wallpaper frame during sign-in.
 See the [verification report](../tests/RESULTS.md) for measurements and limitations.
 
 ## Version mapping and release policy
@@ -18,7 +18,8 @@ See the [verification report](../tests/RESULTS.md) for measurements and limitati
 | 0.26.1-beta.1 | NVIDIA PRIME offload and software fallback detection |
 | 0.27.0-beta.1 | Display-sized scene targets, covered desktop pause and lower FPS options |
 | 0.28.0-beta.1 | Login resolution, input, system controls and dependency setup |
-| **0.28.1-beta.1** | Hyprland startup, early wallpaper and greeter handoff |
+| 0.28.1-beta.1 | Hyprland startup, early wallpaper and greeter handoff |
+| **0.28.2-beta.1** | Quiet Hyprland launch, greeter isolation and high-resolution startup frame |
 
 The executable, build manifest, installer, full source archive and release tag
 use the same complete version. Subsequent releases use `0.x.y-beta.N` and GitHub's

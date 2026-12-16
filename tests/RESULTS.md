@@ -8,9 +8,33 @@ outside Git under `local/` or isolated XDG directories.
 
 ## Current beta baseline
 
-The current version is **0.28.1-beta.1**. Earlier 1.x–2.x labels below identify
+The current version is **0.28.2-beta.1**. Earlier 1.x–2.x labels below identify
 historical development snapshots, not stable support guarantees. Current scope,
 known issues and release criteria are tracked in [beta status](../docs/STATUS.md).
+
+## Quiet session launch and startup image — 2026-12-16 (0.28.2-beta.1)
+
+- Passed 25/25 CTest cases including shell argument quoting, direct compositor
+  startup with and without the journal, unchanged managed commands, private
+  bus configuration, mock authentication and isolated publication/rollback.
+- On Hyprland 0.57.2, a nested login preview reached readiness with service
+  activation disabled. A control launch wrote 3,798 bytes to the console.
+  Running the same nested compositor through the new journal command produced
+  zero console bytes and retained the startup banner in the journal.
+- On a single 1920×1080 display, two isolated session restores used an RTX 2050,
+  a native animated scene, lightweight mode, 15 FPS and muted audio. With palette
+  publication stubbed, startup frame submission took 84 and 73 ms from process
+  launch. The renderer reported ready at 643 and 632 ms respectively. The
+  1920×1080 cached sample used about 1.3 MiB. Both the old 640×360 format and
+  truncated data were skipped and replaced. A valid sample was reused.
+- A 137-entry catalog scan, native video and scene previews, foreign process
+  protection, XDG startup, forced software renderer rejection and Caelestia
+  palette publication/restore all passed with isolated state.
+- The previous build restored a real session after a reboot. Diagnostics were
+  visible on the login terminal and the greeter portal crashed on shutdown.
+  The new build still needs a physical reboot to measure the display switch
+  and confirm the portal behavior. Nested tests exclude real authentication,
+  hardware modesetting and display scanout.
 
 ## Session restore and login handoff — 2026-12-16 (0.28.1-beta.1)
 

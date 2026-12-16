@@ -1,6 +1,6 @@
 # Wallpaper Lab user guide
 
-This guide describes **0.28.1-beta.1**, a pre-1.0 testing release. See
+This guide describes **0.28.2-beta.1**, a pre-1.0 testing release. See
 [beta status and known issues](STATUS.md) for verified scope and current limits.
 
 For installation, updates, rollback and removal, see the [installation guide](BETA.md).
@@ -29,9 +29,12 @@ The equivalent commands are `wallpaper-lab --autostart status`, `--autostart on`
 and `--autostart off`. Manual `--restore` still works independently.
 
 With Caelestia integration enabled and one display, the native renderer can reuse
-a small wallpaper frame from the last palette capture. A temporary background
-shows it while the animated scene loads. It contains only wallpaper pixels and a
-project identifier. Disabling startup removes the private
+one compressed wallpaper frame from the last palette capture. A temporary
+background shows it without sliding in while the animated scene loads. Its size
+follows the rendered output up to 2560×1440 (or portrait equivalent), preserving
+the aspect ratio and existing scene quality settings. It contains only wallpaper
+pixels and a project identifier. The JPEG payload is limited to 4 MiB. Legacy
+low-resolution samples are skipped and replaced on the next successful capture. Disabling startup removes the private
 `$XDG_STATE_HOME/wallpaper-lab/startup-frame.bin` file. No extra screenshots or
 resident services are required. Missing frames, a changed wallpaper path or
 aspect ratio and unsupported Wayland protocols skip this step. The cached frame

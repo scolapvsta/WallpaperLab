@@ -1,0 +1,53 @@
+diff --git a/src/WallpaperEngine/Render/Helpers/LiveFeed.h b/src/WallpaperEngine/Render/Helpers/LiveFeed.h
+--- a/src/WallpaperEngine/Render/Helpers/LiveFeed.h
++++ b/src/WallpaperEngine/Render/Helpers/LiveFeed.h
+@@ -39,10 +39,17 @@
+         std::filesystem::path root(directory);nlohmann::json j;bool snapshot=false;
+         for(auto name:{"transition-request.json","request.json"}){try{auto request=root/name;std::error_code ec;auto stamp=std::filesystem::last_write_time(request,ec);if(ec||std::filesystem::file_time_type::clock::now()-stamp>std::chrono::seconds(2))continue;std::ifstream input(request);auto candidate=nlohmann::json::parse(input);if(candidate.value("path",std::string())==project&&candidate.value("output",std::string())==output){j=std::move(candidate);snapshot=std::string(name)=="transition-request.json";break;}}catch(...) {}}
+         if(j.is_null())return;
++        // A palette request can double as a one-shot desktop startup sample.
++        // Never repeat this larger readback at the live preview refresh rate.
++        const auto startup = j.value ("startup_frame", std::string {});
++        static std::string submitted;
++        const bool cache = !snapshot && !startup.empty ();
++        if (cache && (startup == submitted || startup.size () > 64)) return;
+         if(!snapshot&&now-last<std::chrono::milliseconds(83))return;
+         std::string safeOutput=output;for(char& c:safeOutput)if(!std::isalnum((unsigned char)c)&&c!='-'&&c!='_')c='_';
+         std::string token=j.value("token",std::string());if(snapshot&&(token.empty()||token.size()>64||token.find_first_not_of("0123456789abcdefABCDEF-_")!=std::string::npos))return;
+         auto destination=root/(snapshot?"snapshot-"+token+"-"+safeOutput+".bin":"frame-"+safeOutput+".bin");
++        if (cache) destination = root / ("startup-" + safeOutput + ".bin");
+         if(snapshot&&std::filesystem::exists(destination))return;
+         last=now;
+ 	int w = viewport.z, h = viewport.w;
+@@ -50,6 +57,7 @@
+ 	    return;
+ 	}
+ 	float scale = (snapshot||j.value("transition",false))?1.f:std::min (640.f / w, 360.f / h);
++	if (cache) scale = std::min (1.f, std::min (2560.f / std::max (w, h), 1440.f / std::min (w, h)));
+ 	int width = std::max (1, int (w * scale)), height = std::max (1, int (h * scale));
+ 	GLint oldRead, oldDraw, oldTexture, sourceSamples;
+ 	glGetIntegerv (GL_READ_FRAMEBUFFER_BINDING, &oldRead);
+@@ -74,7 +82,14 @@
+ 		glFramebufferTexture2D (GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0);
+ 	    }
+ 	};
+-	static Buffer small, resolved;
++	static Buffer preview, resolved;
++	struct Temporary : Buffer {
++	    ~Temporary () {
++		if (fb) glDeleteFramebuffers (1, &fb);
++		if (tex) glDeleteTextures (1, &tex);
++        }
++	} temporary;
++	Buffer& small = cache ? static_cast<Buffer&> (temporary) : preview;
+ 	struct Restore {
+ 	    GLint read, draw, texture;
+ 	    GLboolean scissor;
+@@ -123,6 +138,7 @@
+ 		}
+ 	    }
+ 	    std::filesystem::rename(temp,destination);
++        if (cache) { submitted = startup; return; }
+         // Keep the legacy inspector endpoint, without copying large frame buffers.
+         if(!snapshot){auto legacy=root/("legacy.tmp."+std::to_string(getpid()));std::error_code ec;std::filesystem::remove(legacy,ec);std::filesystem::create_hard_link(destination,legacy,ec);if(ec)std::filesystem::copy_file(destination,legacy,std::filesystem::copy_options::overwrite_existing);std::filesystem::rename(legacy,root/"frame.bin");}
+ 	}

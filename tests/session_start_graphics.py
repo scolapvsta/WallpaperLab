@@ -1,5 +1,7 @@
 """Opt-in XDG session restore using one synthetic wallpaper and an isolated HOME."""
 import argparse
+import io
+import struct
 import json
 import os
 from pathlib import Path
@@ -34,7 +36,8 @@ def status():
 
 
 try:
-    output = next(iter(json.loads(run('--display-layout'))['renderer']))
+    layout = json.loads(run('--display-layout'))
+    output = next(iter(layout['renderer']))
     picture = root/'sample.png'
     Image.new('RGB',(960,540),(36,92,128)).save(picture)
     selected = json.loads(run('--import',picture))[0]
@@ -95,6 +98,40 @@ try:
         assert 'refusing fallback renderer' in log.read_text()
     run('--session-start')
     assert not status()['alive']
+    if len(layout['outputs'])==1:
+        state=root/'STATE/wallpaper-lab'
+        cached=state/'startup-frame.bin'
+        # Use the palette capture without publishing to the real shell.
+        (state/'integrations').mkdir(exist_ok=True)
+        (state/'integrations/caelestia-runtime.json').write_text('{"python":"/usr/bin/false"}')
+        doc.update(caelestia_enabled=True,render_scale=100)
+        settings.write_text(json.dumps(doc))
+        run('--autostart','on')
+        cached.write_bytes(struct.pack('=4I',1,640,360,len(selected))+selected.encode()+bytes(640*360*3))
+        for mode in ['legacy','cached','truncated']:
+            if mode=='truncated':
+                cached.write_bytes(cached.read_bytes()[:32])
+            before_cache=cached.read_bytes()
+            result=subprocess.run([launcher,'--session-start'],env=session_env,timeout=60,check=True,capture_output=True)
+            assert status()['alive']
+            assert (b'startup frame submitted' in result.stderr)==(mode=='cached')
+            data=cached.read_bytes()
+            version,w,h,length,size=struct.unpack('=5I',data[:20])
+            assert version==2 and size<=4*1024*1024 and len(data)==20+length+size
+            assert data[20:20+length].decode()==selected
+            assert (cached.stat().st_mode & 0o777)==0o600
+            with Image.open(io.BytesIO(data[20+length:])) as image:
+                assert image.size==(w,h) and image.format=='JPEG'
+                image.verify()
+            output_info=layout['outputs'][0]
+            if sorted((output_info['width'],output_info['height']))==[1080,1920]:
+                assert sorted((w,h))==[1080,1920]
+            if mode=='cached':
+                assert data==before_cache
+            run('--stop')
+        run('--autostart','off')
+        assert not cached.exists()
+        print('Startup cache resolution, reuse, invalidation and cleanup passed')
     print('Restore, duplicate suppression, disable and settings preservation passed')
 finally:
     run('--stop')
