@@ -34,6 +34,7 @@ static float starPulse[MAX_POSSIBLE_WALLPAPERS]={0},detailWidth=0,detailScroll=0
 static Rectangle libraryCards[MAX_POSSIBLE_WALLPAPERS],inspectorPreviewRect;
 static Rectangle inputClip,headerFilter,headerMoon,headerRefresh,headerDisplay,headerSettings,headerLibrary,headerCarousel,headerWorkshop,headerIntegrations,headerLogin,headerImport,headerPower,headerDecoration;
 static char notice[256]="";
+static char startupError[1024]="";
 static void StartLibraryScan(void){if(lab_rescan_start()){scanning=true;snprintf(notice,sizeof(notice),"Rilettura della libreria Steam...");}}
 static const int headerHeight=164,statusHeight=42;
 #include "ui_theme.h"
@@ -382,8 +383,12 @@ static void SettingsBody(Rectangle area){
         const char* languages[32];for(int i=0;i<lab_language_count();i++)languages[i]=lab_language_name(i);int current=lab_option("language");languageControl=(Rectangle){x+w-fminf(292,w*.6f),y,fminf(292,w*.6f),34};int value=Choice(40,x,&y,w,lab_tr("Lingua"),languages,lab_language_count(),current);languageMenu=choiceOpen==40;if(current!=value)lab_set_option("language",value);
         current=lab_autostart();
         value=BoolChoice(122,x,&y,w,lab_tr("Ripristina lo sfondo all’accesso"),current);
-        if(current!=value && !lab_set_autostart(value))snprintf(notice,sizeof(notice),"%s",lab_error());
-        y+=TextLines(lab_tr("Avvia solo lo sfondo, senza aprire la libreria."),x,y,w,13,3,muted)+10;
+        if(current!=value){
+            startupError[0]=0;
+            if(!lab_set_autostart(value))snprintf(startupError,sizeof(startupError),"%s",lab_error());
+        }
+        if(*startupError)y+=TextLines(startupError,x,y,w,13,5,(Color){236,133,140,255})+10;
+        else y+=TextLines(lab_tr("Avvia solo lo sfondo, senza aprire la libreria."),x,y,w,13,3,muted)+10;
         current=lab_option("simple_ui");
         value=BoolChoice(123,x,&y,w,lab_tr("Interfaccia leggera"),current);
         if(current!=value)lab_set_option("simple_ui",value);
@@ -682,7 +687,7 @@ static void Modals(int sw,int sh){
         SettingsBody((Rectangle){box.x,box.y+66,box.width,box.height-125});
         int y=box.y+box.height-56;
         if(settingsTab!=0){
-            TextLines(settingsTab==1?lab_tr("Audio aggiornato subito · altre opzioni al prossimo Applica"):lab_tr("Modifiche applicate e salvate."),box.x+24,y+12,box.width-290,14,1,muted);
+            if(settingsTab!=4||!*startupError)TextLines(settingsTab==1?lab_tr("Audio aggiornato subito · altre opzioni al prossimo Applica"):lab_tr("Modifiche applicate e salvate."),box.x+24,y+12,box.width-290,14,1,muted);
             if(settingsTab==1&&Button((Rectangle){box.x+box.width-254,y,230,36},lab_tr("Applica allo sfondo attuale"),true,!applying&&lab_current()>=0))applying=lab_start(lab_current(),0);
         }
         modalDrawing=false;

@@ -1,5 +1,6 @@
 #pragma once
 #include "preferences.hpp"
+#include "session_cache.hpp"
 #include <chrono>
 #include <fstream>
 #include <stdexcept>
@@ -10,7 +11,7 @@ inline fs::path startupFile() {
     return configDir().parent_path()/"autostart/wallpaper-lab.desktop";
 }
 
-inline std::string startupEntry() {
+inline std::string startupEntry(bool legacy=false) {
     const char* home = getenv("HOME");
     if (!home || !fs::path(home).is_absolute()) throw std::runtime_error("Invalid home directory");
     const auto launcher = (fs::path(home)/".local/bin/wallpaper-lab").string();
@@ -26,6 +27,10 @@ inline std::string startupEntry() {
         if (c == '\\') quoted += '\\';
         quoted += c;
     }
+    // Match the complete historical opt-in, including the current user's launcher.
+    // Extra keys (especially Hidden), other commands and symlinks are user-owned.
+    if(legacy)return "[Desktop Entry]\nType=Application\nName=Wallpaper Lab background\n"
+                     "Exec=\"" + quoted + "\" --restore\nTerminal=false\nX-GNOME-Autostart-enabled=true\n";
     return "[Desktop Entry]\nType=Application\nName=Wallpaper Lab\n"
            "Comment=Restore saved wallpapers without opening the library\n"
            "Terminal=false\nStartupNotify=false\n"
@@ -49,27 +54,33 @@ inline bool startupEnabled(){
     try{return managedStartupFile(startupFile(),startupEntry());}
     catch(const std::exception&){return false;}
 }
-inline void publishStartupFile(const fs::path& file,const std::string& content){
+inline void publishStartupFile(const fs::path& file,const std::string& content,bool migrate=false){
     fs::create_directories(file.parent_path());
     auto temp = file.string() + ".XXXXXX";
     int fd = mkstemp(temp.data());
     if (fd < 0) throw std::runtime_error("Cannot create autostart entry");
     const auto bytes = write(fd, content.data(), content.size());
     const bool complete = close(fd) == 0 && bytes == static_cast<ssize_t>(content.size());
-    // Link without replacement to avoid overwriting a concurrent user edit.
-    const bool published = complete && link(temp.c_str(), file.c_str()) == 0;
+    // New entries use no-clobber publication. Recheck the old content immediately
+    // before replacing a backed-up legacy file with the completed new entry.
+    const bool published = complete && (migrate ?
+        managedStartupFile(file,startupEntry(true)) && rename(temp.c_str(),file.c_str())==0 :
+        link(temp.c_str(),file.c_str())==0);
     unlink(temp.c_str());
     if (!published) throw std::runtime_error("Cannot publish autostart entry");
 }
 
-inline void setStartup(bool enable,bool repair=false){
+inline void setStartup(bool enable,bool repair=false) try {
     ControllerLock lock;
     auto file=startupFile(),hook=startupHook();
     const bool present=fs::exists(fs::symlink_status(file)),linked=fs::exists(fs::symlink_status(hook));
-    if(repair&&!startupEnabled())return;
-    if((present&&!startupEnabled())||(linked&&!managedStartupFile(hook,startupHookEntry())))
-        throw std::runtime_error("An unrelated or edited autostart entry already exists");
-    if(enable==present&&enable==linked)return;
+    const bool legacy=present&&managedStartupFile(file,startupEntry(true));
+    if(repair&&!legacy&&!startupEnabled())return;
+    if(present&&!legacy&&!startupEnabled())
+        throw std::runtime_error("An unrelated or edited autostart entry already exists" + std::string(": ")+file.string());
+    if(linked&&!managedStartupFile(hook,startupHookEntry()))
+        throw std::runtime_error("An unrelated or edited autostart entry already exists" + std::string(": ")+hook.string());
+    if(!legacy&&enable==present&&enable==linked)return;
     if(enable){
         auto launcher=fs::path(getenv("HOME"))/".local/bin/wallpaper-lab";
         if(!fs::is_regular_file(launcher)||access(launcher.c_str(),X_OK))
@@ -82,13 +93,19 @@ inline void setStartup(bool enable,bool repair=false){
         if(linked)fs::copy_file(hook,backup/hook.filename());
     }
     if(enable){
-        if(!present)publishStartupFile(file,startupEntry());
-        try{if(!linked)publishStartupFile(hook,startupHookEntry());}
-        catch(...){if(!present)fs::remove(file);throw;}
+        if(!linked)publishStartupFile(hook,startupHookEntry());
+        try{if(!present||legacy)publishStartupFile(file,startupEntry(),legacy);}
+        catch(...){
+            if(!linked&&managedStartupFile(hook,startupHookEntry()))fs::remove(hook);
+            throw;
+        }
     }else{
-        if(linked)fs::remove(hook);
         if(present)fs::remove(file);
-        std::error_code ec;fs::remove(stateDir()/"startup-frame.bin",ec);
+        try{if(linked)fs::remove(hook);}
+        catch(...){if(present)publishStartupFile(file,startupEntry(legacy));throw;}
+        clearSessionFrames();
     }
+}catch(const fs::filesystem_error& e){
+    throw std::runtime_error(std::string("Cannot publish autostart entry")+": "+e.what());
 }
 }

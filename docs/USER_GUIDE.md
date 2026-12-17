@@ -1,6 +1,6 @@
 # Wallpaper Lab user guide
 
-This guide describes **0.28.2-beta.1**, a pre-1.0 testing release. See
+This guide describes **0.29.0-beta.1**, a pre-1.0 testing release. See
 [beta status and known issues](STATUS.md) for verified scope and current limits.
 
 For installation, updates, rollback and removal, see the [installation guide](BETA.md).
@@ -23,22 +23,47 @@ systemd drop-in at `systemd/user/hyprland-session.target.d/50-wallpaper-lab.conf
 under the same config directory. This requests the same generated service on
 plain Hyprland, even when general XDG autostart is inactive. Other XDG apps
 and personal Hyprland scripts are left alone. Upgrades repair an existing managed
-opt-in. Custom entries are preserved. Managed files are backed up before removal.
+opt-in. The exact legacy Wallpaper Lab background entry that runs the installed
+launcher with `--restore` is backed up and migrated to `--session-start`.
+This works through the switch, the installer or `wallpaper-lab --autostart repair`.
+Repair leaves a missing or disabled registration alone. Edited files, extra
+arguments and symlinks are preserved. For a conflict, review the path in
+`$XDG_STATE_HOME/wallpaper-lab/diagnostics.log` before moving a custom file
+or disabling its startup command. Backups are under
+`$XDG_STATE_HOME/wallpaper-lab/backups/autostart-*`.
 If a startup script already starts the renderer, keep just one method enabled.
 The equivalent commands are `wallpaper-lab --autostart status`, `--autostart on`
 and `--autostart off`. Manual `--restore` still works independently.
 
-With Caelestia integration enabled and one display, the native renderer can reuse
-one compressed wallpaper frame from the last palette capture. A temporary
-background shows it without sliding in while the animated scene loads. Its size
-follows the rendered output up to 2560×1440 (or portrait equivalent), preserving
-the aspect ratio and existing scene quality settings. It contains only wallpaper
-pixels and a project identifier. The JPEG payload is limited to 4 MiB. Legacy
-low-resolution samples are skipped and replaced on the next successful capture. Disabling startup removes the private
-`$XDG_STATE_HOME/wallpaper-lab/startup-frame.bin` file. No extra screenshots or
-resident services are required. Missing frames, a changed wallpaper path or
-aspect ratio and unsupported Wayland protocols skip this step. The cached frame
-can reflect earlier edits until the next successful palette capture.
+### What appears while the wallpaper loads
+
+With restore enabled, Wallpaper Lab can show the last rendered desktop wallpaper
+on each named Wayland output. This starts after authentication. It uses the
+desktop profile independently of the login wallpaper and Caelestia palette.
+
+- **Single** restores the project saved for each connected output. Renderers
+  start concurrently and each temporary background closes at its own handoff.
+- **Mirror** uses each display's rendered crop. **Span** uses the actual
+  panoramic slices, including saved display calibration. Both use a shared
+  renderer and release the temporary backgrounds when that renderer is ready.
+- The cache contains wallpaper pixels only. The first launch, a damaged file,
+  an incompatible geometry or profile, or missing Wayland output names or
+  viewporter support can skip a frame. The animated renderer still starts.
+  External awww playback has its own startup behavior.
+
+A successful native apply, enabling restore on an active wallpaper, or a cache
+miss at sign-in can populate `$XDG_STATE_HOME/wallpaper-lab/startup-frames/`.
+Each private file contains a JPEG and its matching key, including connector,
+project, output geometry and profile. Pictures retain their aspect ratio up to
+2560×1440 or its portrait equivalent. JPEG data is capped at 4 MiB per output
+and the directory at 32 MiB by evicting older entries. Disabling restore clears
+the files. No screen recording or permanent helper is required.
+
+The sample is a still from an earlier playback session. Content changes inside
+a project can require reapplying it. Display changes invalidate affected samples.
+Only displays detected at startup are requested. For a connector absent during
+sign-in, reapply the layout after connecting it. Previously requested connectors
+use the native renderer's [reconnection support](#monitor-reconnection-and-fullscreen-pause).
 
 | Setting | Default | Effect |
 | --- | --- | --- |

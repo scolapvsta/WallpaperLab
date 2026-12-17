@@ -17,7 +17,8 @@ std::vector<Display> parseDisplays(const json& list){
             for(char& c:d.model)if((unsigned char)c<32)c=' ';
             d.width=row.at("width");d.height=row.at("height");if(d.width<1||d.height<1||d.name.empty()||!seen.insert(d.name).second)continue;
             d.mmWidth=row.value("physicalWidth",0.0);d.mmHeight=row.value("physicalHeight",0.0);
-            if(row.value("transform",0)%2){std::swap(d.width,d.height);std::swap(d.mmWidth,d.mmHeight);}
+            d.transform=row.value("transform",0);
+            if(d.transform%2){std::swap(d.width,d.height);std::swap(d.mmWidth,d.mmHeight);}
             d.measured=d.mmWidth>=50&&d.mmHeight>=50&&d.mmWidth<=3000&&d.mmHeight<=3000;
             if(!d.measured){d.mmWidth=d.width*25.4/96;d.mmHeight=d.height*25.4/96;}
             double scale=std::max(0.25,row.value("scale",1.0));

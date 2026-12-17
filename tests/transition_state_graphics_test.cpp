@@ -14,7 +14,9 @@ int main(int argc,char** argv){
  auto config=nlohmann::json{{"fixture",{{"file",fs::absolute(snapshot).string()},{"effect",1},{"start_file",fs::absolute(root/"never-start").string()}}}}.dump();setenv("WALLPAPER_LAB_TRANSITION",config.c_str(),1);
  SetTraceLogLevel(LOG_ERROR);InitWindow(320,240,"Wallpaper Lab GL state regression");glewExperimental=GL_TRUE;glewInit();while(glGetError()!=GL_NO_ERROR){};auto target=LoadRenderTexture(w,h);BeginTextureMode(target);ClearBackground((Color){0,0,0,0});rlDrawRenderBatchActive();
  glColorMask(GL_TRUE,GL_TRUE,GL_TRUE,GL_FALSE);
- WallpaperEngine::Render::Helpers::transitionFrame("fixture",{0,0,w,h},true);
+ bool stable=true;
+ WallpaperEngine::Render::Helpers::transitionFrame("fixture",{0,0,w,h},true,stable);
+ if(stable)throw std::runtime_error("Transition frame marked ready for startup cache");
  unsigned char pixel[4]={};glReadPixels(w/2,h/2,1,1,GL_RGBA,GL_UNSIGNED_BYTE,pixel);GLboolean mask[4];glGetBooleanv(GL_COLOR_WRITEMASK,mask);bool preserved=mask[0]&&mask[1]&&mask[2]&&!mask[3];glColorMask(GL_TRUE,GL_TRUE,GL_TRUE,GL_TRUE);EndTextureMode();Image shot=LoadImageFromTexture(target.texture);ExportImage(shot,(root/"mask.png").c_str());UnloadImage(shot);
  // Deterministic GPU matrix: all effects, curves, directions, origins and zoom amounts.
  auto compile=[](GLenum kind,const char* code){GLuint id=glCreateShader(kind);glShaderSource(id,1,&code,nullptr);glCompileShader(id);return id;};

@@ -1,5 +1,6 @@
 #include <climits>
 #include "displays.hpp"
+#include "session_cache.hpp"
 #include "render_resolution.hpp"
 #include "WallpaperEngine/Render/Helpers/RenderQuality.h"
 #include "WallpaperEngine/Render/Helpers/SpanGeometry.h"
@@ -29,6 +30,29 @@ int main(){try{
         {{"name","left"},{"width",1920},{"height",1080},{"x",0},{"y",0},{"physicalWidth",530},{"physicalHeight",300}}
     });
     auto data=parseDisplays(source);require(data.size()==2&&data[0].name=="left","connector ordering failed");
+    {
+        auto key=[](const auto& displays,int screen,const std::string& mode){
+            return sessionKey(displays,screen,"fixture",{{"mode",mode}},json::object());
+        };
+        auto rotated=source;
+        rotated[0]["transform"]=1;
+        rotated[0]["scale"]=1.5;
+        auto portrait=parseDisplays(rotated);
+        require(portrait[1].logicalWidth==960 && portrait[1].height==2560,"rotated logical output");
+        require(key(portrait,1,"mirror")!=key(data,1,"mirror"),"rotated cache accepted");
+        require(key(portrait,0,"single")==key(data,0,"single"),"unrelated rotation invalidated Single");
+        require(key(portrait,0,"span")!=key(data,0,"span"),"uncalibrated panorama retained stale slice");
+        auto moved=data; moved[1].y=180;
+        require(key(moved,0,"span")!=key(data,0,"span"),"monitor movement ignored");
+        auto replugged=data;std::reverse(replugged.begin(),replugged.end());
+        require(key(replugged,1,"single")==key(data,0,"single"),"connector identity depends on index");
+        replugged.pop_back();
+        require(key(replugged,0,"single")==key(data,1,"single"),"unrelated unplug invalidated Single");
+        require(key(replugged,0,"span")!=key(data,1,"span"),"missing display ignored");
+        require(!cacheConnector("../DP-1") && !cacheConnector("A/B") && cacheConnector("DP-1"),"unsafe cache path");
+        require(key(data,0,"single")!=sessionKey(data,0,"fixture",{{"mode","single"}},
+            {{"fixture",{{"position",{{"zoom",1.25}}}}}}),"placement ignored");
+    }
     for(RenderSize size:std::vector<RenderSize>{{1600,1200},{1920,1080},{1080,1920},{3440,1440}}){
         auto menu=ResolutionMenu({"demo",size},json::object(),true);
         require(menu.ratios[menu.ratioIndex]==size.ratio(),"monitor format selection");

@@ -1,0 +1,118 @@
+diff --git a/src/WallpaperEngine/Render/Helpers/LiveFeed.h b/src/WallpaperEngine/Render/Helpers/LiveFeed.h
+--- a/src/WallpaperEngine/Render/Helpers/LiveFeed.h
++++ b/src/WallpaperEngine/Render/Helpers/LiveFeed.h
+@@ -6,4 +6,5 @@
+ #include <filesystem>
+ #include <fstream>
++#include <map>
+ #include <nlohmann/json.hpp>
+ #include <unistd.h>
+@@ -24,10 +25,12 @@
+     }
+     try {
+-        for(auto name:{"transition-request.json","request.json"}){auto request=std::filesystem::path(directory)/name;try{std::error_code ec;auto stamp=std::filesystem::last_write_time(request,ec);if(ec||std::filesystem::file_time_type::clock::now()-stamp>std::chrono::seconds(2))continue;std::ifstream input(request);if(nlohmann::json::parse(input).value("path",std::string())==project){active=true;break;}}catch(...) {}}
++        for(auto name:{"transition-request.json","request.json"}){auto request=std::filesystem::path(directory)/name;try{std::error_code ec;auto stamp=std::filesystem::last_write_time(request,ec);if(ec||std::filesystem::file_time_type::clock::now()-stamp>std::chrono::seconds(2))continue;std::ifstream input(request);auto requestData=nlohmann::json::parse(input);
++            if(requestData.value("path",std::string())==project ||
++               (requestData.contains("startup_outputs") && requestData["startup_outputs"].contains(std::to_string(getpid())))){active=true;break;}}catch(...) {}}
+     } catch (...) { }
+     return active;
+ }
+ // On-demand downsample of the composed monitor. No second scene/decoder.
+-inline void publishLiveFrame (const std::string& output, const glm::ivec4& viewport) {
++inline void publishLiveFrame (const std::string& output, const glm::ivec4& viewport, bool stable) {
+     const char *directory = std::getenv ("WALLPAPER_LAB_FEED_DIR"), *project = std::getenv ("WALLPAPER_LAB_PROJECT");
+     if (!directory || !project) {
+@@ -38,17 +41,40 @@
+     try{
+         std::filesystem::path root(directory);nlohmann::json j;bool snapshot=false;
+-        for(auto name:{"transition-request.json","request.json"}){try{auto request=root/name;std::error_code ec;auto stamp=std::filesystem::last_write_time(request,ec);if(ec||std::filesystem::file_time_type::clock::now()-stamp>std::chrono::seconds(2))continue;std::ifstream input(request);auto candidate=nlohmann::json::parse(input);if(candidate.value("path",std::string())==project&&candidate.value("output",std::string())==output){j=std::move(candidate);snapshot=std::string(name)=="transition-request.json";break;}}catch(...) {}}
+-        if(j.is_null())return;
+-        // A palette request can double as a one-shot desktop startup sample.
+-        // Never repeat this larger readback at the live preview refresh rate.
+-        const auto startup = j.value ("startup_frame", std::string {});
+-        static std::string submitted;
+-        const bool cache = !snapshot && !startup.empty ();
+-        if (cache && (startup == submitted || startup.size () > 64)) return;
+-        if(!snapshot&&now-last<std::chrono::milliseconds(83))return;
++        // A single short-lived request can address all ready viewports. It uses
++        // the existing snapshot channel so inspector polling cannot mask it.
++        bool cache = false;
++        std::string batch;
++        for (auto name : {"transition-request.json", "request.json"}) {
++            try {
++                auto request = root / name;
++                std::error_code ec;
++                auto stamp = std::filesystem::last_write_time (request, ec);
++                if (ec || std::filesystem::file_time_type::clock::now () - stamp > std::chrono::seconds (2)) continue;
++                std::ifstream input (request);
++                auto candidate = nlohmann::json::parse (input);
++                if (candidate.contains ("startup_outputs")) {
++                    if (!stable) continue;
++                    const auto& targets = candidate.at ("startup_outputs").at (std::to_string (getpid ()));
++                    if (targets.value (output, std::string {}) != project) continue;
++                    batch = candidate.at ("batch").get<std::string> ();
++                    if (batch.empty () || batch.size () > 48 || batch.find_first_not_of ("0123456789-") != std::string::npos) continue;
++                    cache = true;
++                } else {
++                    if (candidate.value ("path", std::string {}) != project ||
++                        candidate.value ("output", std::string {}) != output) continue;
++                    snapshot = std::string_view (name) == "transition-request.json";
++                }
++                j = std::move (candidate);
++                break;
++            } catch (...) {}
++        }
++        if (j.is_null ()) return;
++        static std::map<std::string, std::string> submitted;
++        if (cache && submitted[output] == batch) return;
++        if (!cache && !snapshot && now - last < std::chrono::milliseconds (83)) return;
+         std::string safeOutput=output;for(char& c:safeOutput)if(!std::isalnum((unsigned char)c)&&c!='-'&&c!='_')c='_';
+         std::string token=j.value("token",std::string());if(snapshot&&(token.empty()||token.size()>64||token.find_first_not_of("0123456789abcdefABCDEF-_")!=std::string::npos))return;
+         auto destination=root/(snapshot?"snapshot-"+token+"-"+safeOutput+".bin":"frame-"+safeOutput+".bin");
+-        if (cache) destination = root / ("startup-" + safeOutput + ".bin");
++        if (cache) destination = root / ("startup-" + batch) / (safeOutput + ".bin");
+         if(snapshot&&std::filesystem::exists(destination))return;
+         last=now;
+@@ -127,5 +153,5 @@
+ 	    static uint32_t sequence = 0;
+ 	    uint32_t header[] = { 0x574c4631, uint32_t (getpid ()), uint32_t (width), uint32_t (height), ++sequence };
+-	    auto temp=root/("frame.tmp."+std::to_string(getpid())+"-"+safeOutput);
++	    auto temp=destination.parent_path()/("frame.tmp."+std::to_string(getpid())+"-"+safeOutput);
+ 	    {
+ 		std::ofstream stream (temp, std::ios::binary);
+@@ -139,5 +165,5 @@
+ 	    }
+ 	    std::filesystem::rename(temp,destination);
+-        if (cache) { submitted = startup; return; }
++        if (cache) { submitted[output] = batch; return; }
+         // Keep the legacy inspector endpoint, without copying large frame buffers.
+         if(!snapshot){auto legacy=root/("legacy.tmp."+std::to_string(getpid()));std::error_code ec;std::filesystem::remove(legacy,ec);std::filesystem::create_hard_link(destination,legacy,ec);if(ec)std::filesystem::copy_file(destination,legacy,std::filesystem::copy_options::overwrite_existing);std::filesystem::rename(legacy,root/"frame.bin");}
+diff --git a/src/WallpaperEngine/Render/Helpers/Transition.h b/src/WallpaperEngine/Render/Helpers/Transition.h
+--- a/src/WallpaperEngine/Render/Helpers/Transition.h
++++ b/src/WallpaperEngine/Render/Helpers/Transition.h
+@@ -4,5 +4,5 @@
+ #include <map>
+ namespace WallpaperEngine::Render::Helpers {
+-inline void transitionFrame(const std::string& output,const glm::ivec4& vp,bool sourceReady){
++inline void transitionFrame(const std::string& output,const glm::ivec4& vp,bool sourceReady, bool& stable){
+  struct State{bool initialized=false,finished=false,snapshot=false;int stable=0,effect=0,sampleFlags=0,frames=0;float maxGapMs=0;glm::ivec3 sampleOld{0};GLuint program=0,vao=0,old=0,current=0,fb=0;int w=0,h=0;float x=.5,y=.5,duration=.7f,zoom=.3f;int direction=0,curve=0;std::string startFile;std::chrono::steady_clock::time_point start{},waiting{},lastFrame{};};
+  static std::map<std::string,State> states;auto& s=states[output];auto adjustment=imageAdjustments();bool neutral=adjustment.neutral();const char* raw=std::getenv("WALLPAPER_LAB_TRANSITION");if((!raw||s.finished)&&neutral)return;if(vp.z<1||vp.w<1)return;
+@@ -35,4 +35,5 @@
+  float t=s.finished?1:s.start==std::chrono::steady_clock::time_point{}?0:std::chrono::duration<float>(now-s.start).count()/s.duration;
+  if(!s.finished&&s.start!=std::chrono::steady_clock::time_point{}){s.frames++;if(s.lastFrame!=std::chrono::steady_clock::time_point{})s.maxGapMs=std::max(s.maxGapMs,std::chrono::duration<float,std::milli>(now-s.lastFrame).count());s.lastFrame=now;}
++ if (t < 1.f) stable = false;
+  if(t>=1&&!s.finished){s.finished=true;if(auto trace=std::getenv("WALLPAPER_LAB_TRANSITION_TRACE"))std::ofstream(trace,std::ios::app)<<output<<" completed\n";}
+  glActiveTexture(GL_TEXTURE1);glBindTexture(GL_TEXTURE_2D,s.current);if(s.w!=vp.z||s.h!=vp.w){s.w=vp.z;s.h=vp.w;glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,s.w,s.h,0,GL_RGBA,GL_UNSIGNED_BYTE,nullptr);}glBindFramebuffer(GL_DRAW_FRAMEBUFFER,s.fb);glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,s.current,0);glBindFramebuffer(GL_READ_FRAMEBUFFER,restore.draw);glBlitFramebuffer(vp.x,vp.y,vp.x+vp.z,vp.y+vp.w,0,0,vp.z,vp.w,GL_COLOR_BUFFER_BIT,GL_NEAREST);glBindFramebuffer(GL_DRAW_FRAMEBUFFER,restore.draw);glViewport(vp.x,vp.y,vp.z,vp.w);
+diff --git a/src/WallpaperEngine/Render/RenderContext.cpp b/src/WallpaperEngine/Render/RenderContext.cpp
+--- a/src/WallpaperEngine/Render/RenderContext.cpp
++++ b/src/WallpaperEngine/Render/RenderContext.cpp
+@@ -78,6 +78,7 @@
+         }
+     }
+-    Helpers::transitionFrame(viewport->name,viewport->viewport,sourceReady);
+-    Helpers::publishLiveFrame(viewport->name,viewport->viewport);
++    bool stable = sourceReady;
++    Helpers::transitionFrame(viewport->name,viewport->viewport,sourceReady,stable);
++    Helpers::publishLiveFrame(viewport->name,viewport->viewport,stable);
+     if (labLoginActive()) wallpaper_lab_login_draw(viewport->name.c_str(),viewport->viewport.x,viewport->viewport.y,viewport->viewport.z,viewport->viewport.w);
+     viewport->swapOutput ();

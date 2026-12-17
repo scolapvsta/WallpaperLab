@@ -6,7 +6,8 @@
 #include "catalog.hpp"
 #include "preferences.hpp"
 #include "autostart.hpp"
-#include "session_frame.hpp"
+#include "session_capture.hpp"
+#include "desktop_surface.hpp"
 #include "project_properties.hpp"
 #include "project_source.hpp"
 #include "shortcuts.hpp"
@@ -52,6 +53,14 @@ std::vector<Item> items;
 VideoScan startupVideos;
 bool catalogReplaced=false;
 bool startupRegistered=false;
+bool sessionFrameDirty=false;
+std::chrono::steady_clock::time_point frameRefreshAfter;
+void scheduleSessionCapture(){
+    if(!startupRegistered)return;
+    sessionFrameDirty=true;
+    // Coalesce drag commits and allow live placement/profile readers to catch up.
+    frameRefreshAfter=std::chrono::steady_clock::now()+std::chrono::milliseconds(180);
+}
 std::vector<std::string> monitors, monitorLabels;
 std::vector<Display> displayData;
 DisplayCanvas displayDraft;
@@ -71,7 +80,7 @@ std::future<std::string> pending;
 bool pendingPreview=false,shortcutCapture=false;
 int deletingIndex=-1,deletedResult=-1;
 int queuedSelection=-1;json queuedPlacements=json::object();
-void flushPlacements(){for(auto& [path,pos]:queuedPlacements.items())saveWallpaperPosition(path,pos.at("x"),pos.at("y"));queuedPlacements=json::object();placements=loadPlacements();}
+void flushPlacements(){for(auto& [path,pos]:queuedPlacements.items())saveWallpaperPosition(path,pos.at("x"),pos.at("y"));if(!queuedPlacements.empty())scheduleSessionCapture();queuedPlacements=json::object();placements=loadPlacements();}
 fs::path feedDir(){auto runtime=getenv("XDG_RUNTIME_DIR");return runtime?fs::path(runtime)/("wallpaper-lab-"+std::to_string(std::hash<std::string>{}(stateDir().string()))):stateDir()/"live-feed";}
 json previewProcess;
 bool stagedCatalogReady=false;std::future<std::vector<Item>> catalogScan;std::vector<Item> stagedItems;std::vector<ResolutionFilter> stagedResolutions;
@@ -100,7 +109,7 @@ Item paletteItem(const json& prefs){
  auto found=std::find_if(items.begin(),items.end(),[&](const Item& candidate){return candidate.path==source.value("path",std::string());});
  return found==items.end()?Item{}:*found;
 }
-void syncCaelestia(const Item& item,const json& prefs,bool alreadyLocked=false,bool reuseFrame=false){
+void syncCaelestia(const Item& item,const json& prefs,bool alreadyLocked=false){
  if(!prefs.value("caelestia_enabled",false)||item.path.empty())return;
  auto sourcePrefs=paletteSelection(prefs);auto source=selectedRunning(sourcePrefs);
  if(!owned(source)||source.value("path",std::string())!=item.path)return;
@@ -122,17 +131,14 @@ void syncCaelestia(const Item& item,const json& prefs,bool alreadyLocked=false,b
   // Fall back to the author's thumbnail when a paused renderer has no frame.
   const int screen=std::clamp(sourcePrefs.value("screen",0),0,std::max(0,(int)monitors.size()-1));
   const auto output=monitors.empty()?std::string():monitors[screen];
-  const bool cache=!reuseFrame&&monitors.size()==1&&startupEnabled();
   auto stamp=std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
   json request={{"path",item.path},{"output",output}};
-  if(cache)request["startup_frame"]=stamp;
-  const auto sample=feedDir()/("startup-"+outputKey(output)+".bin");
   writeJson(feedDir()/"request.json",request);
   auto requested=fs::last_write_time(feedDir()/"request.json");
   for(int tries=0;tries<14;++tries){
    std::this_thread::sleep_for(std::chrono::milliseconds(32));
    std::error_code ec;
-   auto frame=cache?sample:feedFrame(output);
+   auto frame=feedFrame(output);
    if(fs::last_write_time(frame,ec)<requested||ec)continue;
    std::ifstream input(frame,std::ios::binary);
    uint32_t header[5]={};
@@ -141,10 +147,6 @@ void syncCaelestia(const Item& item,const json& prefs,bool alreadyLocked=false,b
    if(!w||!h||uint64_t(w)*h>2560*1440)continue;
    std::vector<char> pixels(size_t(w)*h*3);
    if(!input.read(pixels.data(),pixels.size()))continue;
-   if(cache){
-    fs::remove(sample,ec);
-    if(startupEnabled())cacheSessionFrame(stateDir()/"startup-frame.bin",item.path,w,h,pixels.data());
-   }
    // The palette generator samples just 96 px. Keep its temporary file small.
    const unsigned stride=std::max(1u,(std::max(w,h)+639)/640);
    capturedArtwork=stateDir()/"integrations"/("artwork-"+std::to_string(getpid())+"-"+stamp+".ppm");
@@ -289,13 +291,49 @@ std::vector<std::string> renderArgs(const Item& item,const json& prefs,bool prev
     }
     return args;
 }
-std::string launch(Item item,json prefs,bool preview,int direction=0,int startupScreen=-1) {
+// A session batch owns one process lock. Only state changes and shared project
+// materialization are serialized. Independent renderers wait for readiness in parallel.
+struct SessionBatch {
+    ControllerLock lock;
+    std::mutex publication;
+    std::set<std::string> displayed;
+    bool started=false;
+};
+struct SessionTarget { SessionBatch& batch; int screen; };
+
+void refreshSessionFrames(const json& prefs,const std::set<std::string>& skip={},int transitionMs=0,
+                          bool selectedOnly=false) try {
+    if(!startupEnabled())return;
+    auto profiles=loadPlacements();
+    auto current=running();
+    const bool single=prefs.value("mode",std::string())=="single";
+    if(single!=current.contains("outputs"))return;
+    std::map<std::string,FrameSource> sources;
+    for(int i=0;i<int(displayData.size());++i){
+        const auto& d=displayData[i];
+        if(!cacheConnector(d.name)||skip.contains(d.name))continue;
+        if(single && selectedOnly && i!=prefs.value("screen",0))continue;
+        auto process=single?current.at("outputs").value(d.name,json::object()):current;
+        if(!owned(process)||process.contains("backend"))continue;
+        auto path=process.at("path").get<std::string>();
+        sources.emplace(d.name,FrameSource{process,sessionKey(displayData,i,path,prefs,profiles),d.width,d.height});
+    }
+    captureSessionFrames(feedDir(),std::move(sources),owned,transitionMs);
+}catch(const std::exception& e){
+    std::cerr<<"Wallpaper Lab: startup cache skipped: "<<e.what()<<'\n';
+}
+std::string launch(Item item,json prefs,bool preview,int direction=0,SessionTarget* session=nullptr) {
     pid_t pid=-1;fs::path ready,transitionGate;
+    std::string childStart;
     try {
         fs::create_directories(stateDir());
-        ControllerLock lock;
+        std::unique_ptr<ControllerLock> lock;
+        std::unique_lock<std::mutex> publication;
+        if(session)publication=std::unique_lock(session->batch.publication);
+        else lock=std::make_unique<ControllerLock>();
         prefs=loadSettings();
-        const bool atLogin=startupScreen>=0;
+        const bool atLogin=session!=nullptr;
+        const int startupScreen=session?session->screen:-1;
         if(atLogin){
             // A delayed autostart must never replace a wallpaper the user
             // has already applied, or write a stale selection to settings.
@@ -317,13 +355,29 @@ std::string launch(Item item,json prefs,bool preview,int direction=0,int startup
             auto active=selectedRunning(prefs);item=items.at(nextCarouselItem(loadCarousel(),items,owned(active)?active.value("path",std::string()):prefs.value("path",std::string()),direction));
             if(owned(active)&&active.value("path",std::string())==item.path)return {};
         }
-        SessionFrame firstFrame;
-        bool displayed=false;
-        if(atLogin&&monitors.size()==1&&prefs.value("caelestia_enabled",false)&&!usesAwww(item,prefs)){
-            displayed=firstFrame.show(stateDir()/"startup-frame.bin",item.path);
-            if(displayed)
-                std::cerr<<"Wallpaper Lab: startup frame submitted\n";
+        std::vector<std::unique_ptr<SessionFrame>> firstFrames;
+        if(session&&!usesAwww(item,prefs)){
+            for(int i=0;i<int(displayData.size());++i){
+                if(prefs.value("mode",std::string())=="single" && i!=startupScreen)continue;
+                const auto& d=displayData[i];
+                if(!cacheConnector(d.name))continue;
+                try{
+                    auto file=startupPath(d.name);
+                    if(!fs::is_regular_file(fs::symlink_status(file)))continue;
+                    if(session->batch.displayed.empty())prepareDesktopSurface();
+                    auto frame=std::make_unique<SessionFrame>();
+                    if(frame->show(file,sessionKey(displayData,i,item.path,prefs,placements),d)){
+                        firstFrames.push_back(std::move(frame));
+                        session->batch.displayed.insert(d.name);
+                        std::cerr<<"Wallpaper Lab: startup frame submitted "<<d.name<<'\n';
+                    }
+                }catch(const std::exception& e){std::cerr<<"Wallpaper Lab: skipped startup frame: "<<e.what()<<'\n';}
+            }
         }
+        // A saved panorama can overlap after a rotation or a change of panels.
+        // Fall back to the compositor layout for this restore only.
+        if(session && prefs.value("mode",std::string())=="span" && prefs.contains("display_layout")
+           && !canvasError(displayCanvas(displayData,prefs)).empty())prefs.erase("display_layout");
         auto args=renderArgs(item,prefs,preview);
         if(!atLogin&&!preview&&!prefs.value("lightweight",false)&&!usesAwww(item,prefs)&&prefs.value("transition_type",0)>0&&!prefs.value("reduce_motion",false)){
          fs::create_directories(feedDir());
@@ -342,7 +396,10 @@ std::string launch(Item item,json prefs,bool preview,int direction=0,int startup
         ready=stateDir()/("ready-"+std::to_string(getpid())+"-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
         args.insert(args.begin()+2,{"--ready-file",ready.string()});
         std::vector<char*> av;for(auto&s:args)av.push_back(s.data());av.push_back(nullptr);
-        auto log=(stateDir()/(preview?"preview.log":"renderer.log")).string();
+        std::string logName=preview?"preview.log":"renderer.log";
+        if(session && prefs.value("mode",std::string())=="single" && monitors.size()>1)
+            logName="renderer-"+outputKey(monitors.at(startupScreen))+".log";
+        auto log=(stateDir()/logName).string();
         // The retiring renderer may still write shutdown messages to its open file.
         // Give its replacement a fresh inode so those writes cannot corrupt diagnostics.
         if(unlink(log.c_str())!=0 && errno!=ENOENT)
@@ -355,6 +412,8 @@ std::string launch(Item item,json prefs,bool preview,int direction=0,int startup
         int err=posix_spawn(&pid,av[0],&fa,&attr,av.data(),environ);
         posix_spawn_file_actions_destroy(&fa);posix_spawnattr_destroy(&attr);
         if(err)throw std::runtime_error(std::string("Avvio fallito: ")+strerror(err));
+        childStart=startTime(pid);
+        if(session)publication.unlock();
         bool success=false;
         for(int n=0;n<2000;++n) {
             int status;if(waitpid(pid,&status,WNOHANG)==pid)throw std::runtime_error("Scena non avviata. Dettagli in "+log);
@@ -362,9 +421,13 @@ std::string launch(Item item,json prefs,bool preview,int direction=0,int startup
             std::this_thread::sleep_for(std::chrono::milliseconds(15));
         }
         if(!success)throw std::runtime_error("Timeout del renderer; wallpaper precedente conservato. Log: "+log);
-        firstFrame.close();
-        if(atLogin)std::cerr<<"Wallpaper Lab: desktop renderer ready\n";
-        json process={{"pid",pid},{"start",startTime(pid)},{"path",item.path},{"title",item.title}};
+        firstFrames.clear();
+        if(session){
+            publication.lock();
+            std::cerr<<"Wallpaper Lab: desktop renderer ready "<<monitors.at(startupScreen)<<'\n';
+        }
+        json process={{"pid",pid},{"start",childStart},{"path",item.path},{"title",item.title}};
+        if(!owned(process))throw std::runtime_error("Scena non avviata. Dettagli in "+log);
         if(!preview&&usesAwww(item,prefs)){auto command=json::parse(args.back()).get<std::vector<std::string>>();process["backend"]="awww";process["image"]=command.at(2);process["awww_outputs"]=command.at(4);}
         fs::remove(ready);
         if(preview) {stop(previewProcess);previewProcess=process;}
@@ -384,12 +447,18 @@ std::string launch(Item item,json prefs,bool preview,int direction=0,int startup
             catch(...){if(!atLogin)writeJson(configDir()/"settings.json",oldPrefs);throw;}
             stop(victim,!usesAwww(item,prefs));
             if(!transitionGate.empty()){try{writeJson(transitionGate,{{"time_ns",std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count()}});}catch(const std::exception& e){std::cerr<<"Transition start signal: "<<e.what()<<"\n";}if(prefs.value("caelestia_enabled",false))std::this_thread::sleep_for(std::chrono::milliseconds(prefs.value("transition_duration",700)));}
-            syncCaelestia(paletteItem(prefs),prefs,true,displayed);
+            if(session)session->batch.started=true;
+            else{
+                int delay=transitionGate.empty()||prefs.value("caelestia_enabled",false)?0:
+                          std::clamp(prefs.value("transition_duration",700),100,2500);
+                refreshSessionFrames(prefs,{},delay,true);
+                syncCaelestia(paletteItem(prefs),prefs,true);
+            }
             runWallpaperPostHook(item,prefs);
         }
         return {};
     }catch(const std::exception& e){
-        if(pid>1)stop(json{{"pid",pid},{"start",startTime(pid)}});
+        if(pid>1&&!childStart.empty())stop(json{{"pid",pid},{"start",childStart}});
         if(!ready.empty()){std::error_code ec;fs::remove(ready,ec);}
         return e.what();
     }
@@ -440,6 +509,18 @@ void restoreSession(){
     // Hyprland is not a registered OnlyShowIn value. Check the actual session
     // instead, before querying monitors or reading any project.
     if(!getenv("HYPRLAND_INSTANCE_SIGNATURE") || !getenv("WAYLAND_DISPLAY") || !startupEnabled())return;
+    // Coalesce simultaneous session notifications without holding the general
+    // controller lock during display detection or project discovery.
+    fs::create_directories(stateDir());
+    struct SessionLock {
+        int fd=open((stateDir()/"session.lock").c_str(),O_CREAT|O_RDWR|O_CLOEXEC,0600);
+        ~SessionLock(){if(fd>=0)close(fd);}
+    } sessionLock;
+    if(sessionLock.fd<0)throw std::runtime_error("Impossibile aprire il controller");
+    if(flock(sessionLock.fd,LOCK_EX|LOCK_NB)){
+        if(errno==EWOULDBLOCK)return;
+        throw std::runtime_error("Impossibile aprire il controller");
+    }
     // Hyprland imports its sockets into systemd, but not always the session type.
     setenv("XDG_SESSION_TYPE","wayland",1);
     init(false,false,false,true);
@@ -458,12 +539,25 @@ void restoreSession(){
     // A cross-library preset may require a dependency outside the selected paths.
     if(std::any_of(items.begin(),items.end(),[](auto& item){return item.type=="preset";}))
         items=scan(libraryRoots());
+    SessionBatch batch;
     std::string failure;
+    std::vector<std::future<std::string>> jobs;
     for(const auto& [screen,path]:targets){
         auto it=std::find_if(items.begin(),items.end(),[&](auto& item){return item.path==path;});
         if(it==items.end()){failure="Saved wallpaper is unavailable";continue;}
-        auto result=launch(*it,settings,false,0,screen);
+        jobs.push_back(std::async(std::launch::async,[&batch,screen,it]{
+            SessionTarget target{batch,screen};
+            return launch(*it,settings,false,0,&target);
+        }));
+    }
+    for(auto& job:jobs){
+        auto result=job.get();
         if(!result.empty())failure=result;
+    }
+    if(batch.started){
+        const auto latest=loadSettings();
+        refreshSessionFrames(latest,batch.displayed);
+        syncCaelestia(paletteItem(latest),latest,true);
     }
     if(!failure.empty())throw std::runtime_error(failure);
 }
@@ -628,7 +722,7 @@ int lab_start(int i,int preview){
     if(pending.valid()||catalogScan.valid()||i<0||i>=lab_count())return 0;
     if(!items[i].reason.empty()){errorMessage=items[i].reason;return 0;}
     errorMessage.clear();pendingPreview=preview;
-    pending=std::async(std::launch::async,launch,items[i],settings,(bool)preview,0,-1);return 1;
+    pending=std::async(std::launch::async,launch,items[i],settings,(bool)preview,0,nullptr);return 1;
 }
 int lab_select(int i){
     if(i<0||i>=lab_count())return pending.valid()?1:0;
@@ -649,7 +743,8 @@ int lab_poll(){
         }catch(...){} // Size lookup is optional, including on read-only libraries.
     }
     if(integrationJob.valid()&&integrationJob.wait_for(std::chrono::seconds(0))==std::future_status::ready)try{integrationJob.get();}catch(...){}
-    if(integrationDirty&&!integrationJob.valid())startIntegrationJob();
+    if(!integrationJob.valid()&&!pending.valid()&&
+       (sessionFrameDirty?std::chrono::steady_clock::now()>=frameRefreshAfter:integrationDirty))startIntegrationJob();
     if(!pending.valid()||pending.wait_for(std::chrono::seconds(0))!=std::future_status::ready)return 0;
     errorMessage=pending.get();
     if(deletingIndex>=0){if(errorMessage.empty()){items[deletingIndex].reason="Sfondo spostato nel cestino";carousel=loadCarousel();carouselOrder=carouselItems(carousel,items);deletedResult=deletingIndex;}deletingIndex=-1;}
@@ -677,7 +772,7 @@ int lab_playback_set(int i,const char* key,int enabled){return guarded([&]{const
 float lab_adjust(int i,const char* key){std::string k=key;return placements.value(items.at(i).path,json::object()).value("image",json::object()).value(k,k=="contrast"||k=="saturation"||k=="gamma"?1.f:0.f);}
 int lab_adjust_set(int i,const char* key,float value,int commit){return guarded([&]{std::string k=key;const std::map<std::string,std::pair<float,float>> bounds={{"brightness",{-1,1}},{"contrast",{0,2}},{"saturation",{0,2}},{"hue",{-180,180}},{"temperature",{-1,1}},{"gamma",{.25,3}},{"vignette",{0,1}},{"rotation",{-180,180}},{"flip_x",{0,1}},{"flip_y",{0,1}}};auto range=bounds.find(k);if(range==bounds.end())throw std::runtime_error("Regolazione non valida");if(!std::isfinite(value))throw std::runtime_error("Valore non valido");value=std::clamp(value,range->second.first,range->second.second);auto path=items.at(i).path;placements[path]["image"][k]=value;
  writeJson(stateDir()/"placement-live.json",{{"path",path},{"image",placements[path]["image"]}});
- if(commit){ControllerLock lock;auto latest=loadPlacements();latest[path]["image"]=placements[path]["image"];writeJson(configDir()/"wallpaper_profiles.json",latest);placements=latest;if(settings.value("caelestia_enabled",false)&&i==lab_current())integrationDirty=true;}
+ if(commit){ControllerLock lock;auto latest=loadPlacements();latest[path]["image"]=placements[path]["image"];writeJson(configDir()/"wallpaper_profiles.json",latest);placements=latest;if(i==lab_current()){scheduleSessionCapture();if(settings.value("caelestia_enabled",false))integrationDirty=true;}}
 });}
 int lab_adjust_reset(int i,int additional_only){return guarded([&]{
  ControllerLock lock;auto latest=loadPlacements();auto path=items.at(i).path;
@@ -688,7 +783,7 @@ int lab_adjust_reset(int i,int additional_only){return guarded([&]{
  // Commit one profile update, preserving crop, playback and creator properties.
  writeJson(configDir()/"wallpaper_profiles.json",latest);placements=latest;
  writeJson(stateDir()/"placement-live.json",{{"path",path},{"image",image}});
- if(settings.value("caelestia_enabled",false)&&i==lab_current())integrationDirty=true;
+ if(i==lab_current()){scheduleSessionCapture();if(settings.value("caelestia_enabled",false))integrationDirty=true;}
 });}
 static const json& propertyOverrides(int i){static const json empty=json::object();auto p=placements.find(items.at(i).path);return p!=placements.end()&&p->contains("properties")?p->at("properties"):empty;}
 static std::string propertyKey(int i,int p){return items.at(i).propertyOrder.at(p);}
@@ -746,7 +841,7 @@ int lab_live_frame(int i,unsigned char* pixels,int capacity,int* width,int* heig
 }
 float lab_zoom(int i){return wallpaperPosition(placements,items.at(i).path).value("zoom",1.);}
 int lab_placement_live(int i,float x,float y,float zoom){return guarded([&]{if(!std::isfinite(x)||!std::isfinite(y)||!std::isfinite(zoom)||std::abs(x)>1||std::abs(y)>1||zoom<0.25f||zoom>3)throw std::runtime_error("Posizione non valida");writeJson(stateDir()/"placement-live.json",{{"path",items.at(i).path},{"position",{{"x",x},{"y",y},{"zoom",zoom}}}});});}
-int lab_zoom_set(int i,float zoom){return guarded([&]{if(!std::isfinite(zoom)||zoom<0.25f||zoom>3)throw std::runtime_error("Zoom non valido");ControllerLock lock;auto profiles=loadPlacements();auto position=wallpaperPosition(profiles,items.at(i).path);position["zoom"]=zoom;writeJson(stateDir()/"backups"/("zoom-"+std::to_string(std::chrono::system_clock::now().time_since_epoch().count()))/"wallpaper_profiles.json",profiles);profiles[items.at(i).path]["position"]=position;writeJson(configDir()/"wallpaper_profiles.json",profiles);placements=profiles;std::error_code ec;fs::remove(stateDir()/"placement-live.json",ec);});}
+int lab_zoom_set(int i,float zoom){return guarded([&]{if(!std::isfinite(zoom)||zoom<0.25f||zoom>3)throw std::runtime_error("Zoom non valido");ControllerLock lock;auto profiles=loadPlacements();auto position=wallpaperPosition(profiles,items.at(i).path);position["zoom"]=zoom;writeJson(stateDir()/"backups"/("zoom-"+std::to_string(std::chrono::system_clock::now().time_since_epoch().count()))/"wallpaper_profiles.json",profiles);profiles[items.at(i).path]["position"]=position;writeJson(configDir()/"wallpaper_profiles.json",profiles);placements=profiles;if(i==lab_current())scheduleSessionCapture();std::error_code ec;fs::remove(stateDir()/"placement-live.json",ec);});}
 int lab_position_live(int i,float x,float y){return guarded([&]{
     if(!std::isfinite(x)||!std::isfinite(y)||std::abs(x)>1||std::abs(y)>1)throw std::runtime_error("Posizione non valida");
     writeJson(stateDir()/"placement-live.json",{{"path",items.at(i).path},{"position",{{"x",x},{"y",y},{"zoom",lab_zoom(i)}}}});
@@ -757,7 +852,7 @@ int lab_resolution_size(int i){return resolutions.at(i).count;}
 const char* lab_resolution_label(int i){return lab_tr(resolutions.at(i).label.c_str());}
 float lab_position_x(int i){auto path=items.at(i).path;return queuedPlacements.contains(path)?queuedPlacements[path]["x"].get<float>():wallpaperPosition(placements,path)["x"].get<float>();}
 float lab_position_y(int i){auto path=items.at(i).path;return queuedPlacements.contains(path)?queuedPlacements[path]["y"].get<float>():wallpaperPosition(placements,path)["y"].get<float>();}
-int lab_set_position(int i,float x,float y){return guarded([&]{if(!std::isfinite(x)||!std::isfinite(y)||std::abs(x)>1||std::abs(y)>1)throw std::runtime_error("Posizione non valida");if(pending.valid()){queuedPlacements[items.at(i).path]={{"x",x},{"y",y}};lab_position_live(i,x,y);return;}saveWallpaperPosition(items.at(i).path,x,y);placements=loadPlacements();std::error_code ec;fs::remove(stateDir()/"placement-live.json",ec);});}
+int lab_set_position(int i,float x,float y){return guarded([&]{if(!std::isfinite(x)||!std::isfinite(y)||std::abs(x)>1||std::abs(y)>1)throw std::runtime_error("Posizione non valida");if(pending.valid()){queuedPlacements[items.at(i).path]={{"x",x},{"y",y}};lab_position_live(i,x,y);return;}saveWallpaperPosition(items.at(i).path,x,y);placements=loadPlacements();if(i==lab_current())scheduleSessionCapture();std::error_code ec;fs::remove(stateDir()/"placement-live.json",ec);});}
 int lab_width(int i){return items.at(i).width;}
 int lab_height(int i){return items.at(i).height;}
 int lab_audio(int i){return items.at(i).audio;}
@@ -769,7 +864,7 @@ int lab_favorite_change(int i,int direction){return guarded([&]{if(i<0||i>=lab_c
 int lab_next(int direction){
     if(pending.valid())return 0;
     errorMessage.clear();pendingPreview=false;
-    pending=std::async(std::launch::async,launch,Item{},settings,false,direction<0?-1:1,-1);return 1;
+    pending=std::async(std::launch::async,launch,Item{},settings,false,direction<0?-1:1,nullptr);return 1;
 }
 void lab_refresh(){
     if(pending.valid())return;
@@ -895,7 +990,17 @@ int lab_set_option(const char* key,int value){
     if(k=="muted"||k=="disable_audio_processing"||k=="disable_mouse"||k=="disable_parallax"||k=="disable_particles")return savePreference(k,(bool)value);
     return 0;
 }
-void startIntegrationJob(){integrationDirty=false;refreshRunning();auto item=paletteItem(settings);auto prefs=settings;integrationJob=std::async(std::launch::async,[item,prefs]{try{if(!usesAwww(item,prefs))prepareCaelestia();if(!item.path.empty())syncCaelestia(item,prefs);else{std::lock_guard lock(integrationStatusMutex);writeJson(stateDir()/"integration-status.json",{{"ok",true}});}}catch(const std::exception& e){std::lock_guard lock(integrationStatusMutex);writeJson(stateDir()/"integration-status.json",{{"ok",false},{"error",e.what()}});}});}
+void startIntegrationJob(){
+    const bool refresh=sessionFrameDirty;
+    const bool palette=integrationDirty&&settings.value("caelestia_enabled",false);
+    sessionFrameDirty=integrationDirty=false;
+    refreshRunning();
+    auto item=paletteItem(settings);
+    auto prefs=settings;
+    integrationJob=std::async(std::launch::async,[item,prefs,refresh,palette]{
+    if(refresh&&startupEnabled())try{ControllerLock lock;refreshSessionFrames(loadSettings());}catch(...){}
+    if(!palette)return;
+    try{if(!usesAwww(item,prefs))prepareCaelestia();if(!item.path.empty())syncCaelestia(item,prefs);else{std::lock_guard lock(integrationStatusMutex);writeJson(stateDir()/"integration-status.json",{{"ok",true}});}}catch(const std::exception& e){std::lock_guard lock(integrationStatusMutex);writeJson(stateDir()/"integration-status.json",{{"ok",false},{"error",e.what()}});}});}
 const char* lab_shortcut(){shortcutLabel=shortcut.value("combo",std::string("SUPER+Tab"));return shortcutLabel.c_str();}
 int lab_shortcut_enabled(){return shortcut.value("enabled",false);}
 int lab_record_shortcut(int enabled){
@@ -923,7 +1028,7 @@ int lab_record_shortcut(int enabled){
 int lab_autostart(){return startupRegistered;}
 int lab_set_autostart(int enabled){
     if(getenv("WALLPAPER_LAB_UI_READ_ONLY"))return 0;
-    return guarded([&]{setStartup(enabled);startupRegistered=startupEnabled();});
+    return guarded([&]{setStartup(enabled);startupRegistered=startupEnabled();if(startupRegistered)scheduleSessionCapture();else sessionFrameDirty=false;});
 }
 int lab_set_shortcut(const char* combo,int enabled){return guarded([&]{configureShortcut(combo,enabled);shortcut=shortcutSettings();});}
 int lab_switcher_preview_active(){
@@ -963,9 +1068,13 @@ int main(int argc,char**argv) {
         if(argc>1&&std::string_view(argv[1])=="--autostart"){
             if(argc!=3)throw std::invalid_argument("Usage: --autostart on|off|status|repair");
             std::string_view action=argv[2];
+            bool previous=startupEnabled();
             if(action=="on"||action=="off")setStartup(action=="on");
             else if(action=="repair")setStartup(true,true);
             else if(action!="status")throw std::invalid_argument("Usage: --autostart on|off|status|repair");
+            if(action!="status"&&!previous&&startupEnabled()&&getenv("HYPRLAND_INSTANCE_SIGNATURE")){
+                try{init(false,false,false,true);ControllerLock lock;refreshSessionFrames(settings);}catch(...){}
+            }
             std::cout<<json{{"enabled",startupEnabled()}}.dump()<<'\n';return 0;
         }
         if(argc>1&&std::string(argv[1])=="--status"){auto p=running();bool alive=owned(p);if(p.contains("outputs"))for(auto& [name,child]:p["outputs"].items())alive=alive||owned(child);p["alive"]=alive;std::cout<<p.dump(2)<<'\n';return 0;}

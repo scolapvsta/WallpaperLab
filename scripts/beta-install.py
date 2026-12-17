@@ -180,7 +180,7 @@ def install(z,m,args):
       elif f.exists():f.unlink()
     raise
    print('Installed '+m['release']+'. Open Wallpaper Lab from the applications menu.\nLauncher: '+str(launcher))
-   # Repair only a previously opted-in, byte-identical managed registration.
+   # Repair only an exact managed registration or the original enabled --restore entry.
    try:subprocess.run([str(launcher),'--autostart','repair'],check=True,timeout=10,stdout=subprocess.DEVNULL)
    except (OSError,subprocess.SubprocessError):print('Could not update existing wallpaper startup hook. Check Settings → General.')
    print('Previous runtime backups and all preferences kept. Autostart preference and global shortcuts unchanged.')

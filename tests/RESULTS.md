@@ -8,9 +8,39 @@ outside Git under `local/` or isolated XDG directories.
 
 ## Current beta baseline
 
-The current version is **0.28.2-beta.1**. Earlier 1.x–2.x labels below identify
+The current version is **0.29.0-beta.1**. Earlier 1.x–2.x labels below identify
 historical development snapshots, not stable support guarantees. Current scope,
 known issues and release criteria are tracked in [beta status](../docs/STATUS.md).
+
+## Startup registration and per-output handoff — 2026-12-17 (0.29.0-beta.1)
+
+- Passed 25/25 CTest cases, including catalog, lifecycle, installer rollback
+  fixtures, translation coverage, startup migration, disabled/custom entries,
+  symlinks, conflicts and backups. All 31 patch hashes matched. The build host
+  used local Arch shared libraries for GLFW, GLEW, mpv and dependencies.
+- Verified migration on a live Hyprland session. The generated user service
+  uses the installed launcher with `--session-start`. Reloading the user
+  manager left the wallpaper process unchanged. In a separate profile the
+  General switch migrated a legacy entry. An isolated GLFW input fixture
+  completed two on/off cycles and preserved a custom entry with a diagnostic.
+- On Hyprland 0.57.2, two displays at 1920×1080 (144 Hz) and 2560×1440
+  (240 Hz), native playback and Caelestia disabled, the session graphics test
+  observed both named temporary surfaces, full-size JPEGs and correct sample
+  colours in Single, Mirror and Span. Two independent renderers or one shared
+  renderer survived duplicate notifications. A truncated file skipped only its
+  own output and was regenerated. Disabling restore cleared both samples.
+  Forced software fallback was rejected without replacing the active renderer.
+- With a native animated scene spanning those displays on an RTX 5070, 60 FPS
+  requested, 100% scale, original resolution, muted and palette integration off,
+  two warm runs submitted the first frame at 66–67 ms and the second at
+  85–86 ms. Renderer readiness arrived at 448–462 ms. The two samples occupied
+  about 1.9 MiB together. These intervals begin at controller invocation and
+  exclude authentication, monitor modesetting and physical scanout.
+- The GPU transition state test passed 162 cases. The embedded graphics check
+  passed all eight effects and live colour edits. Rotation, fractional scale,
+  changed layouts, connector ordering and disconnected outputs were tested as
+  geometry fixtures. Physical unplug/replug, a cold boot and a real greeter
+  handoff were not exercised in this session.
 
 ## Quiet session launch and startup image — 2026-12-16 (0.28.2-beta.1)
 

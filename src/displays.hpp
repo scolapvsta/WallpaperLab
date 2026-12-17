@@ -6,6 +6,7 @@ struct Display {
     int width=0,height=0;
     double x=0,y=0,logicalWidth=0,logicalHeight=0,mmWidth=0,mmHeight=0;
     bool measured=false;
+    int transform=0;
 };
 struct DisplayRect { std::string name;double x=0,y=0,w=0,h=0; };
 struct DisplayCanvas { std::string basis="physical";std::vector<DisplayRect> rects; };

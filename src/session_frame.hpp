@@ -1,11 +1,11 @@
 #pragma once
-#include <filesystem>
+#include "displays.hpp"
 #include <string>
 struct wl_display;
 
 namespace lab {
-// One small, wallpaper-only sample. Never capture the desktop or greeter.
-void cacheSessionFrame(const std::filesystem::path& file,const std::string& project,
+// One wallpaper-only sample per output. Never capture the desktop or greeter.
+void cacheSessionFrame(const std::filesystem::path& file,const std::string& key,
                        unsigned width,unsigned height,const char* rgb);
 class SessionFrame {
     wl_display* connection=nullptr;
@@ -14,7 +14,7 @@ public:
     SessionFrame(const SessionFrame&)=delete;
     SessionFrame& operator=(const SessionFrame&)=delete;
     ~SessionFrame();
-    bool show(const std::filesystem::path& file,const std::string& project);
+    bool show(const std::filesystem::path& file,const std::string& key,const Display& display);
     void close();
 };
 }

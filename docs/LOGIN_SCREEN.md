@@ -1,9 +1,12 @@
 # Native login screen (experimental)
 
-Beta 0.28.2-beta.1 includes the native editor previously labeled 2.0–2.5.1, which replaced the SDDM preview experiment. Wallpaper Lab supplies
+Beta 0.29.0-beta.1 includes the native editor previously labeled 2.0–2.5.1, which replaced the SDDM preview experiment. Wallpaper Lab supplies
 its own editor, native wallpaper rendering, widgets and login controls. greetd
 provides PAM authentication and session startup; Hyprland provides the dedicated
 pre-login Wayland compositor. The normal desktop launcher is not required at boot.
+[Per-display startup frames](USER_GUIDE.md#what-appears-while-the-wallpaper-loads)
+belong to the authenticated desktop session. The greeter never reads that cache.
+Publishing the login bundle and enabling desktop restore are separate actions.
 
 Hyprland launches the greeter from its own startup event. This private session
 skips XWayland and Hyprland's normal systemd desktop targets. The greeter can

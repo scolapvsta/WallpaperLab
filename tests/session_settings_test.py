@@ -69,6 +69,24 @@ echo '[{"name":"TEST","width":1600,"height":900,"focused":true}]'
     assert hook.read_text()=='custom' and entry.read_bytes()==original
     hook.write_bytes(managed)
     assert not toggle('off')
+    legacy = ('[Desktop Entry]\nType=Application\nName=Wallpaper Lab background\n'
+              f'Exec="{launcher}" --restore\nTerminal=false\nX-GNOME-Autostart-enabled=true\n')
+    for action in ['repair', 'on']:
+        entry.write_text(legacy)
+        assert toggle(action) and entry.read_bytes() == original and hook.read_bytes() == managed
+        assert any(p.read_text() == legacy for p in (root/'state/wallpaper-lab/backups').rglob(entry.name))
+        assert not toggle('off')
+    for changed in [legacy+'Hidden=true\n', legacy.replace('true','false'),
+                    legacy.replace('--restore','--restore --extra'),legacy.replace(str(launcher),'/other')]:
+        entry.write_text(changed)
+        assert not toggle('repair') and not hook.exists()
+        run('--autostart','on',ok=False)
+        assert entry.read_text() == changed and not hook.exists()
+    entry.write_text(legacy)
+    hook.write_text('custom')
+    run('--autostart','repair',ok=False)
+    assert entry.read_text()==legacy and hook.read_text()=='custom'
+    hook.unlink()
     entry.write_text('user-managed')
     assert not toggle('repair') and not hook.exists()
     for action in ['on', 'off']:
