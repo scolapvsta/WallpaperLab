@@ -1,6 +1,6 @@
 """Exercise publication and rollback without changing the host display manager."""
 from pathlib import Path
-import contextlib,hashlib,importlib.util,io,json,os,subprocess,tempfile,unittest
+import contextlib,hashlib,importlib.util,io,json,os,socket,subprocess,sys,tempfile,unittest
 from unittest.mock import patch
 ROOT=Path(__file__).resolve().parents[1]
 def module(name,path):
@@ -57,6 +57,31 @@ class LoginDeployment(unittest.TestCase):
         text=s.compositor_config(bundle,'/usr/bin/example');self.assertIn('2560x1440@144.003',text);self.assertIn('xwayland={enabled=false}',text);self.assertIn('hyprland.start',text);self.assertIn('1920x0',text);self.assertIn('enforce_permissions=true',text);self.assertIn('"screencopy", "deny"',text)
         (bundle/'login.json').write_text(json.dumps({'monitors':[{'name':'DP-1','width':-1,'height':1,'x':0,'y':0}]}))
         with self.assertRaises(ValueError):s.compositor_config(bundle,'example')
+    def test_preferred_login_monitor(self):
+        monitor=dict(width=1920,height=1080,x=0,y=0)
+        doc=dict(monitors=[monitor|dict(name='DP-1'),monitor|dict(name='DP-2',x=1920)],ui_outputs='primary',ui_primary='DP-2')
+        def config():
+            (self.root/'login.json').write_text(json.dumps(doc))
+            return s.compositor_config(self.root,'example')
+        text=config()
+        self.assertIn('default_monitor="DP-2"',text)
+        self.assertLess(text.index('output="DP-2"'),text.index('output="DP-1"'))
+        doc['ui_primary']='disconnected'
+        self.assertNotIn('default_monitor',config())
+        doc.update(ui_primary='DP-1',ui_outputs='all')
+        self.assertNotIn('default_monitor',config())
+    def test_greeter_release(self):
+        ready=self.root/'ready'
+        for message,expected in [(b'S',True),(b'?',False),(b'',False)]:
+            receiver,sender=socket.socketpair()
+            with receiver,sender,patch.object(s,'report_layers') as layers:
+                fd=sender.fileno()
+                code=f'import os;print("WALLPAPER_LAB_LOGIN_STARTED");os.write({fd},{message!r})'
+                with subprocess.Popen([sys.executable,'-c',code],pass_fds=(fd,),stdout=subprocess.DEVNULL) as child:
+                    sender.close()
+                    self.assertEqual(s.await_release(child,receiver,ready),expected)
+                    self.assertEqual(layers.called,ready.exists())
+            ready.touch()
     def test_display_recovery(self):
         monitor=dict(width=1920,height=1080,refreshRate=144,x=0,y=0)
         doc={'monitors':[monitor|dict(name='DP-1'),monitor|dict(name='DP-2',x=1920)]}
@@ -78,7 +103,7 @@ class LoginDeployment(unittest.TestCase):
             self.assertLessEqual(clock[0],timeout)
             return commands,clock[0]
         commands,delay=attempt(['on'])
-        self.assertEqual(commands,[]);self.assertLess(delay,.2)
+        self.assertEqual(commands,[]);self.assertLess(delay,.03)
         commands,delay=attempt(['missing','missing','on'])
         self.assertEqual(commands,[]);self.assertLess(delay,.65)
         commands,delay=attempt(['asleep','asleep','on'])

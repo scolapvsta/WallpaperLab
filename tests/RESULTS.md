@@ -8,9 +8,25 @@ outside Git under `local/` or isolated XDG directories.
 
 ## Current beta baseline
 
-The current version is **0.30.1-beta.1**. Earlier 1.x–2.x labels below identify
+The current version is **0.30.2-beta.1**. Earlier 1.x–2.x labels below identify
 historical development snapshots, not stable support guarantees. Current scope,
 known issues and release criteria are tracked in [beta status](../docs/STATUS.md).
+
+## Greeter handoff — 2026-12-17 (0.30.2-beta.1)
+
+- Passed 25/25 CTest cases including catalog, lifecycle, authentication,
+  localization and deployment. Fixtures covered primary monitor preference,
+  the shorter healthy-output interval, late display recovery, a successful
+  notification, an invalid byte and exit with only a success message on stdout.
+- An isolated nested Hyprland session recovered a virtual display from
+  DPMS off, explicit disable and removal followed by delayed recreation.
+  The native preview and greeter each mapped wallpaper layers on two outputs.
+  A test-only input shim submitted a synthetic identity to a mock greetd
+  server. The supervisor received the acknowledgement with the renderer
+  still running, recorded success and requested compositor exit.
+- No live PAM session, physical display handoff or reboot was performed.
+  The test does not measure panel wake order or time saved at boot. Driver
+  changes are outside the application and its packages.
 
 ## Greeter display recovery — 2026-12-17 (0.30.1-beta.1)
 

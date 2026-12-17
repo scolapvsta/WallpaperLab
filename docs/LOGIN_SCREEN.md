@@ -1,6 +1,6 @@
 # Native login screen (experimental)
 
-Beta 0.30.1-beta.1 includes the native editor previously labeled 2.0–2.5.1, which replaced the SDDM preview experiment. Wallpaper Lab supplies
+Beta 0.30.2-beta.1 includes the native editor previously labeled 2.0–2.5.1, which replaced the SDDM preview experiment. Wallpaper Lab supplies
 its own editor, native wallpaper rendering, widgets and login controls. greetd
 provides PAM authentication and session startup; Hyprland provides the dedicated
 pre-login Wayland compositor. The normal desktop launcher is not required at boot.
@@ -24,7 +24,14 @@ off the login terminal. Inspect them with
 `journalctl -b -t wallpaper-lab-hyprland`. Other desktop entries, including
 UWSM, retain their own startup commands.
 
-After authentication, the private compositor releases the seat and greetd starts
+Once greetd accepts the session, the renderer hides the login controls and
+attempts a final wallpaper frame. It notifies the supervisor over a private
+socket while the surfaces are still attached. This lets the compositor start
+shutting down without first showing an empty background. The notification
+contains one byte and carries no credentials. The renderer waits up to 500 ms
+for the supervisor to close the socket.
+
+The private compositor releases the seat and greetd starts
 the selected user session. User services such as Caelestia can start with that
 session. Display ownership changes may still produce a short blank interval.
 Apply the login draft again to update a previously published greeter.
@@ -33,7 +40,13 @@ Apply the login draft again to update a previously published greeter.
 
 Choose **Apply at next boot** after updating Wallpaper Lab. The separate
 greeter starts by requesting the saved modes and checking the published
-connectors twice, about 120 ms apart. During a three-second startup window
+connectors twice. When all are active, it schedules the second check after
+16 ms. For a single primary form, the saved output is listed first and used
+as the initial cursor target. These settings cannot control the firmware or
+the time a physical panel takes to wake up.
+
+With an unavailable output, checks are spaced about 120 ms apart. During
+a three-second startup window
 it can request a wake for an output in power saving (DPMS) and retry an
 unavailable connector once in its preferred mode, preserving position,
 scale and rotation. These actions run only in the private compositor.

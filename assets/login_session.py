@@ -1,6 +1,6 @@
 """Dedicated greetd compositor session with bounded startup and native fallback."""
 from pathlib import Path
-import json,os,re,signal,subprocess,sys,syslog,tempfile,time
+import json,os,re,select,signal,socket,subprocess,sys,syslog,tempfile,time
 
 
 def monitor_rule(screen,preferred=False):
@@ -20,7 +20,13 @@ def compositor_config(bundle,inside_command):
     lines=['hl.monitor({output="",mode="preferred",position="auto",scale=1})',
            'hl.config({ animations={enabled=false}, xwayland={enabled=false}, misc={disable_hyprland_logo=true,disable_splash_rendering=true,mouse_move_enables_dpms=true,key_press_enables_dpms=true}, ecosystem={enforce_permissions=true} })',
            'hl.permission(".*", "screencopy", "deny")','hl.permission(".*", "plugin", "deny")']
-    for screen in d.get('monitors',[]):lines.append(monitor_rule(screen))
+    screens=d.get('monitors',[])
+    primary=d.get('ui_primary') if d.get('ui_outputs')=='primary' else None
+    if primary and any(screen.get('name')==primary for screen in screens):
+        # Prefer the form's output without changing the saved panorama geometry.
+        screens=sorted(screens,key=lambda screen:screen.get('name')!=primary)
+        lines.append('hl.config({cursor={default_monitor='+json.dumps(primary)+'}})')
+    for screen in screens:lines.append(monitor_rule(screen))
     lines.append('hl.on("hyprland.start",function() hl.exec_cmd('+json.dumps(inside_command)+') end)')
     return '\n'.join(lines)+'\n'
 
@@ -152,7 +158,8 @@ def settle_displays(document,timeout=3.0):
             reply=hypr_query('eval',command,timeout=min(.4,remaining))
             result='requested' if reply.strip()=='ok' else 'unconfirmed'
             syslog.syslog(f'Wallpaper Lab: greeter {name} {action} {result}')
-        time.sleep(max(0,min(.12,deadline-time.monotonic())))
+        interval=.016 if all(state=='on' for state in current.values()) else .12
+        time.sleep(max(0,min(interval,deadline-time.monotonic())))
     syslog.syslog('Wallpaper Lab: greeter display wait expired, using available outputs')
 
 
@@ -169,33 +176,55 @@ def report_layers(pid):
         syslog.syslog('Wallpaper Lab: greeter wallpaper layers unavailable')
 
 
+def await_release(child,channel,ready):
+    """Wait for greetd acknowledgement or renderer exit, without idle polling."""
+    fd=os.pidfd_open(child.pid)
+    try:
+        deadline=time.monotonic()+30
+        reported=False
+        while True:
+            if not reported and ready.exists():
+                report_layers(child.pid)
+                reported=True
+            remaining=deadline-time.monotonic()
+            if not reported and remaining<=0:return False
+            readable,_,_=select.select([channel,fd],[],[],None if reported else min(.04,remaining))
+            if readable:
+                return channel in readable and channel.recv(1)==b'S'
+    except ConnectionError:return False
+    finally:os.close(fd)
+
+
 def inside(bundle):
     runtime=bundle/'runtime';env=os.environ.copy();env['LD_LIBRARY_PATH']=':'.join(str(runtime/p)for p in ['.','lib','deps'])
     state=Path(os.environ.get('WALLPAPER_LAB_LOGIN_STATE','/var/lib/wallpaper-lab-login'));env['WALLPAPER_LAB_LOGIN_STATE']=str(state)
     cache=Path(os.environ['XDG_RUNTIME_DIR'])/'wallpaper-lab-login';cache.mkdir(mode=0o700,exist_ok=True)
-    success=False
     settle_displays(json.loads((bundle/'login.json').read_text()))
     for name in ['login.json','fallback.json']:
         ready=cache/'ready';ready.unlink(missing_ok=True)
-        with(cache/'renderer.log').open('w')as log:
-            child=subprocess.Popen([str(runtime/'wallpaper-lab'),'--login-greeter',str(bundle/name),'--outputs',str(ready)],env=env,stdout=log,stderr=log)
+        receiver,sender=socket.socketpair()
+        with receiver,sender,(cache/'renderer.log').open('w')as log:
+            fd=sender.fileno()
+            child=subprocess.Popen([str(runtime/'wallpaper-lab'),'--login-greeter',str(bundle/name),'--outputs',str(ready)],
+                                   env=env|{'WALLPAPER_LAB_RELEASE_FD':str(fd)},pass_fds=(fd,),stdout=log,stderr=log)
+            sender.close()
             try:identity=process_identity(child.pid)
             except OSError:
                 child.wait();continue
             try:
-                deadline=time.monotonic()+30
-                while child.poll()is None and not ready.exists()and time.monotonic()<deadline:time.sleep(.1)
-                if not ready.exists():continue
-                report_layers(child.pid)
-                # Drawing failures and crashes fall back, not a silent background-only greeter.
-                child.wait()
-                if child.returncode==0 and 'WALLPAPER_LAB_LOGIN_STARTED' in (cache/'renderer.log').read_text():success=True;break
+                if not await_release(child,receiver,ready):continue
+                # Publish success before exit can disconnect the Wayland client.
+                (cache/'session-started').touch(mode=0o600)
+                syslog.syslog('Wallpaper Lab: authenticated, releasing greeter compositor')
+                hypr_query('eval','hl.dispatch(hl.dsp.exit())',timeout=.5)
+                receiver.close()
+                try:child.wait(timeout=.5)
+                except subprocess.TimeoutExpired:pass
+                return 0
             finally:stop_child(child,identity)
-    marker=cache/('session-started'if success else'failed');marker.touch(mode=0o600)
-    if success:syslog.syslog('Wallpaper Lab: authenticated, releasing greeter compositor')
-    # End only this private compositor. greetd starts the authenticated session afterwards.
-    subprocess.run(['hyprctl','eval','hl.dispatch(hl.dsp.exit())'],check=False,stdout=subprocess.DEVNULL)
-    return 0 if success else 1
+    (cache/'failed').touch(mode=0o600)
+    hypr_query('eval','hl.dispatch(hl.dsp.exit())')
+    return 1
 
 
 def main():

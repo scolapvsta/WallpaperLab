@@ -171,6 +171,7 @@
   "No monitors available for native login": "Operazione non riuscita. Dettagli nel registro.",
   "Native login shader compilation failed": "Operazione non riuscita. Dettagli nel registro.",
   "Native login shader linking failed": "Operazione non riuscita. Dettagli nel registro.",
+  "Invalid private greeter socket": "Operazione non riuscita. Dettagli nel registro.",
   "Native greeter must be launched by greetd": "Operazione non riuscita. Dettagli nel registro.",
   "Login field is not text": "Operazione non riuscita. Dettagli nel registro.",
   "Cannot start native login preview": "Operazione non riuscita. Dettagli nel registro.",

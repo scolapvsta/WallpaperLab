@@ -3,6 +3,12 @@
 #include "login_astronaut.hpp"
 #include "login_motion.hpp"
 #include <sys/wait.h>
+#include <sys/socket.h>
+#include <poll.h>
+#include <fcntl.h>
+#include <charconv>
+#include <cstring>
+#include <set>
 #include "login_auth.hpp"
 #include "displays.hpp"
 #include "theme_fonts.hpp"
@@ -24,6 +30,11 @@ int engineMain(int,char**,const std::string&);
 namespace {
 using namespace lab;using namespace lab::login;
 json document;CanvasState state;bool active=false,quit=false;std::unique_ptr<Auth> auth;
+// Only the dedicated greeter receives a private notification socket.
+int releaseSocket=-1;
+bool sessionStarted=false;
+std::set<std::string> pendingOverlays;
+double releaseBy=0;
 pid_t powerChild=-1;std::string systemStatus;
 std::string activeOutput;
 std::map<std::string,json> outputProfiles;
@@ -60,7 +71,8 @@ void powerAction(int action){
     const char* argv[]={"busctl","--system","--timeout=20","call","org.freedesktop.login1","/org/freedesktop/login1","org.freedesktop.login1.Manager",methods[action],"b","false",nullptr};
     GError* error=nullptr;GPid child=0;if(!g_spawn_async(nullptr,const_cast<char**>(argv),nullptr,GSpawnFlags(G_SPAWN_SEARCH_PATH|G_SPAWN_DO_NOT_REAP_CHILD|G_SPAWN_STDOUT_TO_DEV_NULL|G_SPAWN_STDERR_TO_DEV_NULL),nullptr,nullptr,&child,&error)){state.status="System action unavailable";if(error)g_error_free(error);}else{powerChild=child;state.status="Requesting system action…";}systemStatus=state.status;state.busy=powerChild>0;touch();
 }
-void poll(){
+void pollLogin(){
+    if(sessionStarted)return;
     if(powerChild>0){int status=0;if(waitpid(powerChild,&status,WNOHANG)==powerChild){g_spawn_close_pid(powerChild);powerChild=-1;systemStatus=WIFEXITED(status)&&WEXITSTATUS(status)==0?"":"System action not permitted by the session";state.status=systemStatus;revision++;}}
 
     if(state.preview&&std::chrono::steady_clock::now()-began>std::chrono::seconds(60))quit=true;
@@ -74,7 +86,14 @@ void poll(){
     if(auth->phase==Auth::Phase::Started){
         // Remember identities only. Never persist PAM messages or responses.
         if(const char* storage=getenv("WALLPAPER_LAB_LOGIN_STATE"))try{writeJson(fs::path(storage)/"last-session.json",{{"username",state.username},{"session",choices.at(selectedSession).id}});}catch(...){}
-        std::cout<<"WALLPAPER_LAB_LOGIN_STARTED\n"<<std::flush;quit=true;
+        wipe();
+        state.busy=true;
+        sessionStarted=true;
+        // Submit one wallpaper-only frame before the compositor releases the seat.
+        // Never block authentication on a sleeping output's frame callback.
+        for(const auto& [name,overlay]:overlays)pendingOverlays.insert(name);
+        releaseBy=seconds()+.045;
+        std::cout<<"WALLPAPER_LAB_LOGIN_STARTED\n"<<std::flush;
     }
 }
 GLuint compile(GLenum kind,const char* text){GLuint id=glCreateShader(kind);glShaderSource(id,1,&text,nullptr);glCompileShader(id);GLint ok;glGetShaderiv(id,GL_COMPILE_STATUS,&ok);if(!ok)throw std::runtime_error("Native login shader compilation failed");return id;}
@@ -107,13 +126,29 @@ extern "C" const char* wallpaper_lab_login_property(const char* key){
     static std::string value;auto it=outputProfiles.find(activeOutput);if(it==outputProfiles.end())it=outputProfiles.find("default");if(it==outputProfiles.end()||!it->second.contains(key))return nullptr;auto& property=it->second.at(key);value=property.is_string()?property.get<std::string>():property.dump();return value.c_str();
 }
 extern "C" int wallpaper_lab_login_active(){return active;}
-extern "C" int wallpaper_lab_login_quit(){return active&&quit;}
+extern "C" int wallpaper_lab_login_quit(){
+    if(!active)return 0;
+    if(!sessionStarted)return quit;
+    if(!pendingOverlays.empty()&&seconds()<releaseBy)return 0;
+    if(releaseSocket>=0){
+        // The last swap has returned. Keep the Wayland buffers attached while
+        // the supervisor asks the private compositor to exit, then clean up.
+        if(send(releaseSocket,"S",1,MSG_NOSIGNAL)==1){
+            pollfd ack{releaseSocket,POLLIN,0};
+            ::poll(&ack,1,500);
+        }
+        close(releaseSocket);
+        releaseSocket=-1;
+    }
+    return 1;
+}
 extern "C" int wallpaper_lab_login_paused(){return active&&state.paused;}
 extern "C" float wallpaper_lab_login_time(float now){static float previous=0,elapsed=0;if(!previous)previous=now;if(!state.paused)elapsed+=now-previous;previous=now;return elapsed;}
 extern "C" void wallpaper_lab_login_draw(const char* name,int x,int y,int w,int h){
     if(!active)return;
     try{
-        poll();
+        pollLogin();
+        if(sessionStarted){pendingOverlays.erase(name);return;}
         if(!showUI(name))return;
         GLint oldProgram,oldVao,oldActive,oldTexture,oldViewport[4],srcRGB,dstRGB,srcA,dstA,eqRGB,eqA;GLboolean blend=glIsEnabled(GL_BLEND),depth=glIsEnabled(GL_DEPTH_TEST),scissor=glIsEnabled(GL_SCISSOR_TEST),cull=glIsEnabled(GL_CULL_FACE);glGetIntegerv(GL_CURRENT_PROGRAM,&oldProgram);glGetIntegerv(GL_VERTEX_ARRAY_BINDING,&oldVao);glGetIntegerv(GL_ACTIVE_TEXTURE,&oldActive);glActiveTexture(GL_TEXTURE0);glGetIntegerv(GL_TEXTURE_BINDING_2D,&oldTexture);glGetIntegerv(GL_VIEWPORT,oldViewport);glGetIntegerv(GL_BLEND_SRC_RGB,&srcRGB);glGetIntegerv(GL_BLEND_DST_RGB,&dstRGB);glGetIntegerv(GL_BLEND_SRC_ALPHA,&srcA);glGetIntegerv(GL_BLEND_DST_ALPHA,&dstA);glGetIntegerv(GL_BLEND_EQUATION_RGB,&eqRGB);glGetIntegerv(GL_BLEND_EQUATION_ALPHA,&eqA);
         if(!program)initializeGL();auto& image=overlays[name];auto minute=std::time(nullptr)/(document["widgets"]["clock"].value("seconds",false)?1:60);double now=seconds();if(shownAt<0)shownAt=now;bool moving=motion.sample(state,now,document["widgets"]["login"].value("animation",.28));
@@ -132,7 +167,7 @@ extern "C" void wallpaper_lab_login_draw(const char* name,int x,int y,int w,int 
     }catch(const std::exception& e){if(diagnostic!=e.what()){diagnostic=e.what();std::cerr<<"Login drawing failed: "<<diagnostic<<'\n';}quit=true;}
 }
 extern "C" void wallpaper_lab_login_symbol(unsigned symbol){
-    if(!active)return;
+    if(!active||sessionStarted)return;
     if(state.powerConfirm>=0){if(symbol==XKB_KEY_Escape){state.powerConfirm=-1;touch();}else if(symbol==XKB_KEY_Return){int action=state.powerConfirm;state.powerConfirm=-1;powerAction(action);}return;}
     if(state.keyboardOpen&&symbol==XKB_KEY_Escape){state.keyboardOpen=false;touch();return;}
     if(state.menuOpen){
@@ -198,6 +233,15 @@ int loginRun(const std::string& file,bool preview,bool windowed,const std::strin
     choices=sessions();for(size_t n=0;n<choices.size();n++)if(choices[n].id==document.value("session",std::string()))selectedSession=n;if(!choices.empty())state.session=choices[selectedSession].name;
     if(preview){if(auto user=getpwuid(getuid()))state.username=user->pw_name;}
     else{
+        if(const char* raw=getenv("WALLPAPER_LAB_RELEASE_FD")){
+            int fd=-1;
+            const auto end=raw+std::strlen(raw);
+            auto parsed=std::from_chars(raw,end,fd);
+            if(parsed.ec!=std::errc{}||parsed.ptr!=end||fd<3||fcntl(fd,F_SETFD,FD_CLOEXEC)<0)
+                throw std::runtime_error("Invalid private greeter socket");
+            releaseSocket=fd;
+            unsetenv("WALLPAPER_LAB_RELEASE_FD");
+        }
         const char* socket=getenv("GREETD_SOCK");if(!socket)throw std::runtime_error("Native greeter must be launched by greetd");auth=std::make_unique<Auth>(socket);state.username=document.value("username",std::string());
         if(const char* storage=getenv("WALLPAPER_LAB_LOGIN_STATE"))try{auto last=readJson(fs::path(storage)/"last-session.json");state.username=last.value("username",state.username);for(size_t n=0;n<choices.size();n++)if(choices[n].id==last.value("session",std::string()))selectedSession=n;}catch(...){}
         if(!choices.empty())state.session=choices[selectedSession].name;
