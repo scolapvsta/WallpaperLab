@@ -1,6 +1,6 @@
 # Native login screen (experimental)
 
-Beta 0.29.0-beta.1 includes the native editor previously labeled 2.0–2.5.1, which replaced the SDDM preview experiment. Wallpaper Lab supplies
+Beta 0.30.0-beta.1 includes the native editor previously labeled 2.0–2.5.1, which replaced the SDDM preview experiment. Wallpaper Lab supplies
 its own editor, native wallpaper rendering, widgets and login controls. greetd
 provides PAM authentication and session startup; Hyprland provides the dedicated
 pre-login Wayland compositor. The normal desktop launcher is not required at boot.
@@ -38,8 +38,8 @@ Apply the login draft again to update a previously published greeter.
    already be downloaded; compatible Workshop scenes use the native engine.
 3. The **Wallpapers** tab combines the library, monitor preview and shared library image inspector.
    Search supports Ctrl+L. The filter panel uses the same source, type, audio,
-   resolution groups and AND/OR rules as Library. Display controls include single/mirror/panorama, primary
-   output, login UI placement and FPS. Single mode exposes output tabs; each
+   resolution groups and AND/OR rules as Library. Display controls include
+   single/mirror/panorama and FPS. Single mode exposes output tabs. Each
    output retains its own wallpaper and image edits. Mirror/panorama use the
    shared source. Image controls reuse colour, crop/fit, position, zoom, rotation
    and mirroring without modifying desktop profiles.
@@ -86,6 +86,24 @@ Apply the login draft again to update a previously published greeter.
    Sign in only simulates the preview interaction. Preview never connects to
    greetd, authenticates, launches a session or saves the entered text. Esc closes
    it (first closing an open session menu). The desktop wallpaper keeps running.
+
+### Choose the login display
+
+At the top of the right panel in **Wallpapers** or **Login UI editor**, open
+**Login UI display**. Pick a numbered connector and model or **All displays**.
+The clock, date and sign-in form move together. The wallpaper layout, individual
+wallpapers and desktop monitor settings stay unchanged. With three or more
+displays you can also show the UI on all but one connector. Existing secondary
+layouts keep their exclusion rule.
+
+Numbers follow desktop position, starting on the left and sorting equal
+horizontal positions from top to bottom. Wallpaper Lab saves the connector.
+If you move a cable to another port, check the model in the list and apply
+again. A disconnected selection stays in the draft. If the chosen connector
+is missing at greeter startup, the first available display shows the form.
+Use **Live preview** to check placement and **Apply at next boot** to publish
+the draft with administrator approval. This setting does not affect the
+firmware logo or the order in which the monitors wake.
 
 **Suggest colors** proposes a restrained set of colors from the edited wallpaper
 on the monitor carrying the login UI, including its panoramic crop. The sampler

@@ -1,8 +1,8 @@
 # Current beta status
 
-Version **0.29.0-beta.1** migrates the original wallpaper-only startup entry
-and restores per-display wallpaper frames in Single, Mirror and Span. Startup
-frames use the native renderer independently of Caelestia.
+Version **0.30.0-beta.1** adds a direct display selector to both tabs of the
+[login editor](LOGIN_SCREEN.md#editor-and-preview). Choose one connector or all
+displays independently of wallpaper placement.
 See the [verification report](../tests/RESULTS.md) for measurements and limitations.
 
 ## Version mapping and release policy
@@ -20,7 +20,8 @@ See the [verification report](../tests/RESULTS.md) for measurements and limitati
 | 0.28.0-beta.1 | Login resolution, input, system controls and dependency setup |
 | 0.28.1-beta.1 | Hyprland startup, early wallpaper and greeter handoff |
 | 0.28.2-beta.1 | Quiet Hyprland launch, greeter isolation and high-resolution startup frame |
-| **0.29.0-beta.1** | Legacy startup migration and per-output native session frames |
+| 0.29.0-beta.1 | Legacy startup migration and per-output native session frames |
+| **0.30.0-beta.1** | Direct login UI display selection in both editor tabs |
 
 The executable, build manifest, installer, full source archive and release tag
 use the same complete version. Subsequent releases use `0.x.y-beta.N` and GitHub's

@@ -82,14 +82,31 @@ def scroll_inspector(amount):
 def visible(get):
     for _ in range(28):
         point=get();x,y,w,h=g()['login_inspector']
-        if y+108<point[1]<y+h-30:return point
+        if y+(175 if g()['login_tab'] else 74)<point[1]<y+h-30:return point
         scroll_inspector(-2 if point[1]>=y+h-30 else 2)
     raise AssertionError(('Control outside inspector',get(),g()['login_inspector']))
 try:
     daemon=subprocess.Popen(['ydotoold','--socket-path='+str(socket)],stdout=log,stderr=log);wait(socket.exists)
     ui=subprocess.Popen([str(app),'--login-editor'],env=env,stdout=log,stderr=log);wait(window)
     run('hyprctl','eval',f'hl.dispatch(hl.dsp.window.float({{action="on",window="pid:{ui.pid}"}}));hl.dispatch(hl.dsp.window.resize({{window="pid:{ui.pid}",x=1264,y=900,relative=false}}));hl.dispatch(hl.dsp.window.center({{window="pid:{ui.pid}"}}))')
-    wait(lambda:g()['login_available']==3);time.sleep(3);click(g()['login_search']);wait(lambda:g()['login_search_focus']);run('ydotool','type','Blue');wait(lambda:g()['login_available']==1);shot('search')
+    wait(lambda:g()['login_available']==3);time.sleep(3)
+    screens=sorted(json.loads(run('hyprctl','monitors','-j')),key=lambda m:(m['x'],m['y']))
+    if len(screens)>=2:
+        original=draft()
+        choose(91,1)
+        wait(lambda:draft()['ui_outputs']=='primary' and draft()['ui_primary']==screens[1]['name'])
+        click(g()['login_tabs'][1]);wait(lambda:g()['login_tab']==1)
+        wait(lambda:g()['login_position_size']==[screens[1]['width'],screens[1]['height']])
+        right=g()['login_widgets'][2]
+        choose(91,len(screens));wait(lambda:draft()['ui_outputs']=='all')
+        assert draft()['ui_primary']==screens[1]['name']
+        choose(91,0);wait(lambda:draft()['ui_primary']==screens[0]['name'] and draft()['ui_outputs']=='primary')
+        wait(lambda:g()['login_position_size']==[screens[0]['width'],screens[0]['height']])
+        assert g()['login_widgets'][2]!=right
+        assert all(draft()[k]==original[k] for k in ('mode','source','wallpapers','profiles','widgets'))
+        results['login_display_choice_both_tabs']=True
+        click(g()['login_tabs'][0]);wait(lambda:g()['login_tab']==0)
+    click(g()['login_search']);wait(lambda:g()['login_search_focus']);run('ydotool','type','Blue');wait(lambda:g()['login_available']==1);shot('search')
     run('ydotool','key','29:1','30:1','30:0','29:0','14:1','14:0');wait(lambda:g()['login_available']==3)
     click(g()['login_filter']);wait(lambda:g()['login_filters_open']);choose(51,2);wait(lambda:g()['login_available']==0);choose(51,5);wait(lambda:g()['login_available']==3)
     choose(58,1);wait(lambda:g()['login_available']==0);choose(58,2);wait(lambda:g()['login_available']==3);shot('filters')

@@ -910,6 +910,7 @@ int lab_display_rect(int i,float* x,float* y,float* w,float* h){
     if(i<0||i>=(int)displayDraft.rects.size())return 0;
     auto& r=displayDraft.rects[i];*x=r.x;*y=r.y;*w=r.w;*h=r.h;return 1;
 }
+const char* lab_monitor_model(int i){return displayData.at(i).model.c_str();}
 const char* lab_monitor_name(int i){return displayData.at(i).name.c_str();}
 int lab_caelestia_screen(){return paletteSelection(settings).value("screen",0);}
 int lab_caelestia_set_screen(int i){if(i<0||i>=(int)monitors.size())return 0;int ok=savePreference("caelestia_output",monitors[i]);if(ok&&settings.value("caelestia_enabled",false)){integrationDirty=true;if(!integrationJob.valid())startIntegrationJob();}return ok;}

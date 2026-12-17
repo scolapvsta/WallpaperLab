@@ -3,7 +3,7 @@
 set -eu
 command -v curl >/dev/null || { echo 'Install curl first.' >&2; exit 1; }
 command -v sha256sum >/dev/null || { echo 'Install coreutils first.' >&2; exit 1; }
-release_version=0.29.0-beta.1
+release_version=0.30.0-beta.1
 release_url=https://github.com/scolapvsta/WallpaperLab/releases/download/v$release_version
 installer_name=Wallpaper-Lab-$release_version-Arch-x86_64.run
 work_dir=$(mktemp -d)

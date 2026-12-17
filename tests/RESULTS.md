@@ -8,9 +8,27 @@ outside Git under `local/` or isolated XDG directories.
 
 ## Current beta baseline
 
-The current version is **0.29.0-beta.1**. Earlier 1.x–2.x labels below identify
+The current version is **0.30.0-beta.1**. Earlier 1.x–2.x labels below identify
 historical development snapshots, not stable support guarantees. Current scope,
 known issues and release criteria are tracked in [beta status](../docs/STATUS.md).
+
+## Login UI display selection — 2026-12-17 (0.30.0-beta.1)
+
+- Passed 25/25 CTest cases, including catalog, lifecycle, localization, login
+  configuration, authentication and isolated deployment. The build host used
+  local Arch shared libraries for GLFW, GLEW, mpv and dependencies.
+- On Hyprland with 1920×1080 and 2560×1440 displays, an isolated GLFW input
+  fixture exercised the new selector from both tabs. The form and reference
+  dimensions followed the selected display. Choosing All retained the reference
+  connector. Widget settings and wallpaper assignments stayed unchanged.
+- The two-output native preview test used solid images and a two-colour panorama
+  at 60 FPS requested. Captured pixels verified the form on each display alone,
+  both displays, a legacy secondary layout and the first display when the
+  configured connector was absent. Single, Mirror and Span wallpaper samples
+  and independent brightness edits passed.
+- A missing connector was simulated in the draft. Physical hotplug, a real
+  login, a reboot, three physical displays and the full preset editor suite
+  were not exercised in this run.
 
 ## Startup registration and per-output handoff — 2026-12-17 (0.29.0-beta.1)
 

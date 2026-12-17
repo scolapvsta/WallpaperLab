@@ -1,6 +1,6 @@
 # Wallpaper Lab user guide
 
-This guide describes **0.29.0-beta.1**, a pre-1.0 testing release. See
+This guide describes **0.30.0-beta.1**, a pre-1.0 testing release. See
 [beta status and known issues](STATUS.md) for verified scope and current limits.
 
 For installation, updates, rollback and removal, see the [installation guide](BETA.md).
@@ -554,6 +554,12 @@ The workspace has two tabs: **Wallpapers**, combining the supported-first librar
 monitor preview and the shared library image inspector; and **Login UI editor**, with Clock,
 Date and Login UI widgets. Single mode exposes monitor tabs to assign different
 wallpapers. Unsupported entries are grouped at the end with individual reasons.
+
+Open **Login UI display** at the top of either tab's right panel. Choose the
+monitor by number, connector and model or select **All displays**. The clock,
+date and form move together, independently of wallpaper assignments. A missing
+connector falls back to the first available display at startup. Check the
+selection after moving cables. Use **Live preview** before **Apply at next boot**.
 
 The editor supports an optional magnetic grid, independent widget fonts, colours,
 text effects and backgrounds. The clock is digital, with 12/24-hour format and

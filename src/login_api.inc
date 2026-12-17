@@ -45,6 +45,22 @@ int lab_login_display_pixels(int i,float* w,float* h){if(i<0||i>=int(monitors.si
 float lab_login_number(const char* path){try{ensureLogin();auto v=loginDocument.at(json::json_pointer(path));return v.is_boolean()?float(v.get<bool>()):v.get<float>();}catch(...){return 0;}}
 const char* lab_login_text(const char* path){static std::string value;try{ensureLogin();value=loginDocument.at(json::json_pointer(path)).get<std::string>();}catch(...){value.clear();}return value.c_str();}
 int lab_login_set_number(const char* path,float value){return guarded([&]{ensureLogin();auto next=loginDocument;auto pointer=json::json_pointer(path);auto replacement=next.at(pointer).is_boolean()?json(bool(value)):json(value);if(next.at(pointer)==replacement)return;next.at(pointer)=replacement;loginDocument=login::validate(next);loginChangedNow();});}
+// Apply the connector and visibility policy as one draft edit. Keep the
+// reference connector for palette sampling and widget sizes in All mode.
+int lab_login_set_ui_output(int index,int exclude){
+    return guarded([&]{
+        ensureLogin();
+        auto next=loginDocument;
+        if(index==-1)next["ui_outputs"]="all";
+        else{
+            next["ui_primary"]=monitors.at(index);
+            next["ui_outputs"]=exclude?"secondary":"primary";
+        }
+        if(next==loginDocument)return;
+        loginDocument=login::validate(next);
+        loginChangedNow();
+    });
+}
 int lab_login_set_text(const char* path,const char* value){return guarded([&]{ensureLogin();auto next=loginDocument;auto pointer=json::json_pointer(path);if(!next.at(pointer).is_string())throw std::invalid_argument("Login field is not text");if(next.at(pointer)==value)return;next.at(pointer)=value;loginDocument=login::validate(next);loginChangedNow();});}
 int lab_login_reset_ui(int widget){return guarded([&]{ensureLogin();writeJson(stateDir()/"backups"/("login-ui-"+std::to_string(std::chrono::system_clock::now().time_since_epoch().count()))/"login-screen.json",loginDocument);loginDocument=login::resetUi(loginDocument,widget);loginChangedNow();});}
 static json loginPreviousColors;

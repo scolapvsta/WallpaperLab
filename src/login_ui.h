@@ -187,12 +187,53 @@ static void LoginWallpaperInspector(int x,int* y,int w){
  }
  wallpaperLogin=true;PlacementSync(i);if(InspectorSection(1,x,y,w,lab_tr("Immagine e ritaglio"))){*y+=ImageControls(i,x,*y,w);*y+=PlacementControls(i,x,*y,w);bool old=lab_login_image("crop")>.5,value=SwitchToggle((Rectangle){x,*y,w,40},lab_tr("Riempi lo schermo"),old);if(value!=old)lab_login_image_set("crop",value);*y+=52;}wallpaperLogin=false;
  if(InspectorSection(2,x,y,w,lab_tr("Riproduzione"))){LoginNumber(158,x,y,w,lab_tr("Limite FPS"),"/fps",15,120,1,"FPS");}
- if(InspectorSection(3,x,y,w,lab_tr("UI di login"))){const char* outputs[32];int count=fminf(lab_monitor_count(),32);for(int n=0;n<count;n++)outputs[n]=lab_monitor_name(n);if(count){int at=LoginOutputIndex("/ui_primary"),next=Choice(91,x,y,w,lab_tr("Monitor principale"),outputs,count,at);if(next!=at)lab_login_set_text("/ui_primary",outputs[next]);}const char* places[]={lab_tr("Principale"),lab_tr("Secondario"),lab_tr("Tutti")},*keys[]={"primary","secondary","all"};LoginOption(97,x,y,w,lab_tr("UI di login"),"/ui_outputs",places,keys,3);}
+}
+// Keep this selector outside the scrolling wallpaper and widget controls.
+// Save connector names, never the temporary number or translated label.
+static void LoginDisplayChoice(int x,int* y,int w){
+ const int count=fminf(lab_monitor_count(),32);
+ if(!count)return;
+ const bool all=!strcmp(lab_login_text("/ui_outputs"),"all");
+ const bool secondary=!strcmp(lab_login_text("/ui_outputs"),"secondary");
+ const char* saved=lab_login_text("/ui_primary");
+ enum { maxChoices=32*2+2 };
+ char labels[maxChoices][256];const char* options[maxChoices];
+ int anchor=*saved?-1:0;
+ for(int n=0;n<count;n++){
+  const char* name=lab_monitor_name(n),*model=lab_monitor_model(n);
+  if(!strcmp(name,saved))anchor=n;
+  snprintf(labels[n],sizeof(labels[n]),"%d · %s%s%s",n+1,name,strcmp(name,model)?" · ":"",strcmp(name,model)?model:"");
+  options[n]=labels[n];
+ }
+ int total=count;
+ options[total++]=lab_tr("Tutti i monitor");
+ int selected=all?count:anchor;
+ // Preserve existing secondary policies, including layouts with 3+ displays.
+ if(count>2||secondary){
+  for(int n=0;n<count;n++){
+   if(secondary&&n==anchor)selected=total;
+   snprintf(labels[total],sizeof(labels[0]),lab_tr("Tutti tranne %s"),lab_monitor_name(n));
+   options[total]=labels[total];total++;
+  }
+ }
+ if(selected<0){
+  // The preview falls back to a live output without rewriting the saved one.
+  snprintf(labels[total],sizeof(labels[0]),lab_tr("%s (scollegato)"),saved);
+  selected=total;options[total]=labels[total];total++;
+ }
+ ClippedText(lab_tr("Monitor per la UI di login"),(Rectangle){x,*y,w,20},13,AppTheme.text);*y+=23;
+ int next=Choice(91,x,y,w,"",options,total,selected);
+ if(next==selected||next<0||next>=total)return;
+ if(next<count)lab_login_set_ui_output(next,false);
+ else if(next==count)lab_login_set_ui_output(-1,false);
+ else lab_login_set_ui_output(next-count-1,true);
 }
 static void LoginInspector(Rectangle area){
  loginInspectorArea=area;ThemePanel(area,.025f,8,surface);Rectangle saved=inputClip;inputClip=area;
  if(!choiceWheel&&Hot(area,true))loginInspectorScroll=fmaxf(0,loginInspectorScroll-ScrollInput(area)*48);choiceWheel=false;
  int inset=loginTab?16:22,x=area.x+inset,w=area.width-2*inset;const char* kinds[]={lab_tr("Widget"),lab_tr("Aspetto")};int* category=&loginCategory;
+ int top=area.y+12;LoginDisplayChoice(x,&top,w);
+ int header=top-(area.y+12);area.y+=header;area.height-=header;
  if(loginTab)for(int i=0;i<2;i++){loginInspectorTabs[i]=(Rectangle){x+i*(w+6)/2,area.y+12,(w-6)/2,34};if(Button(loginInspectorTabs[i],kinds[i],*category==i,true)){*category=i;loginInspectorScroll=0;choiceOpen=-1;loginEditing=-1;}}
  Rectangle content=area;if(loginTab){content.y+=58;content.height-=58;}
  if(loginTab){int y=content.y;const char* names[]={lab_tr("Orologio"),lab_tr("Data"),lab_tr("UI di login")};int next=Choice(92,x,&y,w,lab_tr("Widget"),names,3,loginWidget);if(next!=loginWidget){loginWidget=next;loginEditing=-1;loginInspectorScroll=0;}content.y+=43;content.height-=43;}
