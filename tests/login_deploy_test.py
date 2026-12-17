@@ -57,6 +57,51 @@ class LoginDeployment(unittest.TestCase):
         text=s.compositor_config(bundle,'/usr/bin/example');self.assertIn('2560x1440@144.003',text);self.assertIn('xwayland={enabled=false}',text);self.assertIn('hyprland.start',text);self.assertIn('1920x0',text);self.assertIn('enforce_permissions=true',text);self.assertIn('"screencopy", "deny"',text)
         (bundle/'login.json').write_text(json.dumps({'monitors':[{'name':'DP-1','width':-1,'height':1,'x':0,'y':0}]}))
         with self.assertRaises(ValueError):s.compositor_config(bundle,'example')
+    def test_display_recovery(self):
+        monitor=dict(width=1920,height=1080,refreshRate=144,x=0,y=0)
+        doc={'monitors':[monitor|dict(name='DP-1'),monitor|dict(name='DP-2',x=1920)]}
+        def attempt(states,timeout=3):
+            commands=[];clock=[0.]
+            def probe(*args,timeout):
+                if args[0]=='eval':
+                    commands.append(args[1])
+                    return 'ok'
+                self.assertEqual(args,('-j','monitors','all'))
+                state=states.pop(0) if len(states)>1 else states[0]
+                rows=[monitor|dict(name='DP-1',dpmsStatus=True)]
+                if state!='missing':
+                    rows.append(monitor|dict(name='DP-2',dpmsStatus=state!='asleep',disabled=state=='disabled'))
+                return json.dumps(rows)
+            def sleep(t):clock[0]+=t
+            with patch.object(s.time,'monotonic',side_effect=lambda:clock[0]),patch.object(s.time,'sleep',side_effect=sleep),patch.object(s,'hypr_query',side_effect=probe),patch.object(s.syslog,'syslog'):
+                s.settle_displays(doc,timeout)
+            self.assertLessEqual(clock[0],timeout)
+            return commands,clock[0]
+        commands,delay=attempt(['on'])
+        self.assertEqual(commands,[]);self.assertLess(delay,.2)
+        commands,delay=attempt(['missing','missing','on'])
+        self.assertEqual(commands,[]);self.assertLess(delay,.65)
+        commands,delay=attempt(['asleep','asleep','on'])
+        self.assertEqual(len(commands),1)
+        self.assertIn('action="enable",monitor="DP-2"',commands[0])
+        commands,delay=attempt(['disabled']*7+['on'])
+        self.assertEqual(len(commands),1)
+        self.assertIn('output="DP-2",disabled=false,mode="preferred",position="1920x0"',commands[0])
+        commands,delay=attempt(['missing'])
+        self.assertEqual(len(commands),1);self.assertAlmostEqual(delay,3.)
+        commands,delay=attempt(['asleep'])
+        self.assertEqual(len(commands),2)
+        self.assertNotIn('DP-1',str(commands))
+        with self.assertRaises(ValueError):s.monitor_rule(monitor|dict(name='invalid"output'))
+    def test_greeter_diagnostics(self):
+        layer=dict(namespace='wallpaper-lab-login',pid=98)
+        data={'DP-1':{'levels':{'3':[layer]}},'DP-2':{'levels':{'3':[layer|dict(pid=99)]}}}
+        with patch.object(s,'hypr_query',return_value=json.dumps(data)),patch.object(s.syslog,'syslog')as log:
+            s.report_layers(98)
+            log.assert_called_once_with('Wallpaper Lab: greeter wallpaper layers ["DP-1"]')
+        with patch.object(s,'hypr_query',return_value='no reply'),patch.object(s.syslog,'syslog'):
+            self.assertEqual(s.monitor_states(),{})
+            s.report_layers(98)
     def test_private_bus(self):
         config=self.root/'hyprland.lua'
         command=s.compositor_command(self.root,config)

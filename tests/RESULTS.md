@@ -8,9 +8,29 @@ outside Git under `local/` or isolated XDG directories.
 
 ## Current beta baseline
 
-The current version is **0.30.0-beta.1**. Earlier 1.x–2.x labels below identify
+The current version is **0.30.1-beta.1**. Earlier 1.x–2.x labels below identify
 historical development snapshots, not stable support guarantees. Current scope,
 known issues and release criteria are tracked in [beta status](../docs/STATUS.md).
+
+## Greeter display recovery — 2026-12-17 (0.30.1-beta.1)
+
+- Passed 25/25 CTest cases including catalog, lifecycle, authentication,
+  configuration, deployment and rollback. Fixtures covered bounded retries,
+  targeted wake, late and absent connectors, empty replies, form fallback
+  and renderer-specific layer reporting. Local Arch libraries supplied
+  GLFW, GLEW, mpv and dependencies on the build host.
+- In an isolated Hyprland 0.57.2 session a second virtual output recovered
+  from DPMS off and an explicit disable. Removing and recreating that output
+  after about one second also passed. The native preview then exposed a
+  login layer on each output. A preferred-mode retry alone failed the
+  disable case during development. Explicitly enabling the output fixed it.
+- A native scene preview in Span at 60 FPS requested on an RTX 5070
+  produced both login layers and nonuniform image samples on each side
+  of both physical outputs (1920×1080 at 144 Hz and 2560×1440 at 240 Hz).
+  One particle shader failed to compile in that scene. No physical panel
+  was powered down, and no cold boot or real authentication was tested.
+  The original boot lacked per-output greeter logs, so its root cause
+  remains unconfirmed.
 
 ## Login UI display selection — 2026-12-17 (0.30.0-beta.1)
 

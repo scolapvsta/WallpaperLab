@@ -3,20 +3,24 @@ from pathlib import Path
 import json,os,re,signal,subprocess,sys,syslog,tempfile,time
 
 
+def monitor_rule(screen,preferred=False):
+    name=screen.get('name','')
+    if not isinstance(name,str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,128}",name):raise ValueError("Invalid saved monitor name")
+    width,height=int(screen['width']),int(screen['height']);x,y=int(screen['x']),int(screen['y']);scale=float(screen.get('scale',1));transform=int(screen.get('transform',0))
+    if not(0<width<=32768 and 0<height<=32768 and .25<=scale<=8 and 0<=transform<=7):raise ValueError('Invalid saved monitor geometry')
+    rate=float(screen.get('refreshRate',0))
+    mode=f'{width}x{height}'
+    if 1<=rate<=1000:mode+=f'@{rate:.3f}'
+    if preferred:mode="preferred"
+    return 'hl.monitor({output=%s,disabled=false,mode=%s,position=%s,scale=%s,transform=%d})'%(json.dumps(name),json.dumps(mode),json.dumps(f'{x}x{y}'),scale,transform)
+
+
 def compositor_config(bundle,inside_command):
     d=json.loads((bundle/'login.json').read_text())
     lines=['hl.monitor({output="",mode="preferred",position="auto",scale=1})',
-           'hl.config({ animations={enabled=false}, xwayland={enabled=false}, misc={disable_hyprland_logo=true,disable_splash_rendering=true}, ecosystem={enforce_permissions=true} })',
+           'hl.config({ animations={enabled=false}, xwayland={enabled=false}, misc={disable_hyprland_logo=true,disable_splash_rendering=true,mouse_move_enables_dpms=true,key_press_enables_dpms=true}, ecosystem={enforce_permissions=true} })',
            'hl.permission(".*", "screencopy", "deny")','hl.permission(".*", "plugin", "deny")']
-    for screen in d.get('monitors',[]):
-        name=screen.get('name','')
-        if not name or len(name)>128:continue
-        width,height=int(screen['width']),int(screen['height']);x,y=int(screen['x']),int(screen['y']);scale=float(screen.get('scale',1));transform=int(screen.get('transform',0))
-        if not(0<width<=32768 and 0<height<=32768 and .25<=scale<=8 and 0<=transform<=7):raise ValueError('Invalid saved monitor geometry')
-        rate=float(screen.get('refreshRate',0))
-        mode=f'{width}x{height}'
-        if 1<=rate<=1000:mode+=f'@{rate:.3f}'
-        lines.append('hl.monitor({output=%s,mode=%s,position=%s,scale=%s,transform=%d})'%(json.dumps(name),json.dumps(mode),json.dumps(f'{x}x{y}'),scale,transform))
+    for screen in d.get('monitors',[]):lines.append(monitor_rule(screen))
     lines.append('hl.on("hyprland.start",function() hl.exec_cmd('+json.dumps(inside_command)+') end)')
     return '\n'.join(lines)+'\n'
 
@@ -89,11 +93,88 @@ def stop_child(child,identity,group=False):
     finally:os.close(fd)
 
 
+def hypr_query(*args,timeout=.4):
+    try:
+        result=subprocess.run(['hyprctl',*args],capture_output=True,text=True,timeout=timeout,check=True)
+        return result.stdout
+    except (OSError,subprocess.SubprocessError,UnicodeError):
+        return ''
+
+
+def monitor_states(timeout=.4):
+    try:
+        rows=json.loads(hypr_query('-j','monitors','all',timeout=timeout))
+    except ValueError:return {}
+    if not isinstance(rows,list):return {}
+    states={}
+    for row in rows:
+        if not isinstance(row,dict) or not isinstance(row.get('name'),str):continue
+        if row.get('disabled') or not row.get('width') or not row.get('height'):
+            state='disabled'
+        elif not row.get('dpmsStatus',True):state='asleep'
+        else:state='on'
+        states[row['name']]=state
+    return states
+
+
+def settle_displays(document,timeout=3.0):
+    """Run only in the private greeter, before the renderer chooses its span."""
+    expected={m['name']:m for m in document.get('monitors',[])
+              if isinstance(m.get('name'),str) and re.fullmatch(r'[A-Za-z0-9_.-]{1,128}',m['name'])}
+    if not expected:return
+    start=time.monotonic()
+    deadline=start+timeout
+    previous=None
+    woke=set()
+    retried=set()
+    while (remaining:=deadline-time.monotonic())>0:
+        states=monitor_states(min(.4,remaining))
+        current={name:states.get(name,'missing') for name in expected}
+        if current!=previous:
+            syslog.syslog('Wallpaper Lab: greeter displays '+json.dumps(current,sort_keys=True))
+        # Two observations avoid taking a transient one-output layout as final.
+        if current==previous and all(state=='on' for state in current.values()):return
+        previous=current
+        for name,state in current.items():
+            remaining=deadline-time.monotonic()
+            if remaining<=0:break
+            if state=='asleep' and name not in woke:
+                action='wake'
+                woke.add(name)
+                command='hl.dispatch(hl.dsp.dpms({action="enable",monitor='+json.dumps(name)+'}))'
+            elif state!='on' and time.monotonic()-start>=.65 and name not in retried:
+                # A saved high refresh mode may not be available at cold boot.
+                # Reapply only this connector, preserving position and scale.
+                action='preferred mode'
+                retried.add(name)
+                command=monitor_rule(expected[name],preferred=True)
+            else:continue
+            reply=hypr_query('eval',command,timeout=min(.4,remaining))
+            result='requested' if reply.strip()=='ok' else 'unconfirmed'
+            syslog.syslog(f'Wallpaper Lab: greeter {name} {action} {result}')
+        time.sleep(max(0,min(.12,deadline-time.monotonic())))
+    syslog.syslog('Wallpaper Lab: greeter display wait expired, using available outputs')
+
+
+def report_layers(pid):
+    # The private compositor and its transient logs disappear after login.
+    # Record only connector names, never a screenshot, field value or path.
+    try:
+        layers=json.loads(hypr_query('-j','layers'))
+        names=sorted(name for name,output in layers.items()
+                     if any(layer.get('namespace')=='wallpaper-lab-login' and layer.get('pid')==pid
+                            for level in output['levels'].values() for layer in level))
+        syslog.syslog('Wallpaper Lab: greeter wallpaper layers '+json.dumps(names))
+    except (ValueError,TypeError,KeyError,AttributeError):
+        syslog.syslog('Wallpaper Lab: greeter wallpaper layers unavailable')
+
+
 def inside(bundle):
     runtime=bundle/'runtime';env=os.environ.copy();env['LD_LIBRARY_PATH']=':'.join(str(runtime/p)for p in ['.','lib','deps'])
     state=Path(os.environ.get('WALLPAPER_LAB_LOGIN_STATE','/var/lib/wallpaper-lab-login'));env['WALLPAPER_LAB_LOGIN_STATE']=str(state)
     cache=Path(os.environ['XDG_RUNTIME_DIR'])/'wallpaper-lab-login';cache.mkdir(mode=0o700,exist_ok=True)
     success=False
+    settle_displays(json.loads((bundle/'login.json').read_text()))
     for name in ['login.json','fallback.json']:
         ready=cache/'ready';ready.unlink(missing_ok=True)
         with(cache/'renderer.log').open('w')as log:
@@ -105,6 +186,7 @@ def inside(bundle):
                 deadline=time.monotonic()+30
                 while child.poll()is None and not ready.exists()and time.monotonic()<deadline:time.sleep(.1)
                 if not ready.exists():continue
+                report_layers(child.pid)
                 # Drawing failures and crashes fall back, not a silent background-only greeter.
                 child.wait()
                 if child.returncode==0 and 'WALLPAPER_LAB_LOGIN_STARTED' in (cache/'renderer.log').read_text():success=True;break

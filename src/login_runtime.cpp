@@ -28,7 +28,7 @@ pid_t powerChild=-1;std::string systemStatus;
 std::string activeOutput;
 std::map<std::string,json> outputProfiles;
 std::map<std::string,std::array<float,13>> outputImages;
-std::vector<Session> choices;int selectedSession=0;std::string primary,wallpaperOutput;double pointerX=0,pointerY=0;
+std::vector<Session> choices;int selectedSession=0;std::string primary;double pointerX=0,pointerY=0;
 Motion motion;double shownAt=-1;double seconds(){return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();}
 std::chrono::steady_clock::time_point began;uint64_t revision=1,fieldRevision=1;std::string diagnostic;
 xkb_context* keyContext=nullptr;xkb_keymap* keymap=nullptr;xkb_state* keyState=nullptr;xkb_compose_state* compose=nullptr;
@@ -205,10 +205,12 @@ int loginRun(const std::string& file,bool preview,bool windowed,const std::strin
     for(auto& choice:choices)state.sessions.push_back(choice.name);focus(preview?1:0);
     setlocale(LC_TIME,"");keyContext=xkb_context_new(XKB_CONTEXT_NO_FLAGS);auto locale=setlocale(LC_CTYPE,"");auto table=xkb_compose_table_new_from_locale(keyContext,locale?locale:"C",XKB_COMPOSE_COMPILE_NO_FLAGS);if(table){compose=xkb_compose_state_new(table,XKB_COMPOSE_STATE_NO_FLAGS);xkb_compose_table_unref(table);}
     try{
-        auto rows=capture({"hyprctl","monitors","-j"});if(!windowed&&!rows.empty()){auto displays=parseDisplays(json::parse(rows.front()));std::vector<std::string> outputs;for(auto& d:displays)outputs.push_back(d.name);document["outputs"]=outputs;if(document.value("mode",std::string())=="span"&&document.contains("display_layout"))document["render_layout"]=renderLayout(displayCanvas(displays,document),displays);}
-        auto outputs=document.at("outputs").get<std::vector<std::string>>();auto select=[&](const char* key){auto name=document.value(key,std::string());return std::find(outputs.begin(),outputs.end(),name)!=outputs.end()?name:outputs.empty()?std::string("default"):outputs.front();};primary=select("ui_primary");wallpaperOutput=select("output");
-        // A secondary-only layout must remain reachable when only one screen is connected.
-        if(outputs.size()<2&&document.value("ui_outputs",std::string())=="secondary")document["ui_outputs"]="primary";
+        if(!windowed){
+            auto rows=capture({"hyprctl","monitors","-j"});
+            json live=rows.empty()?json::array():json::parse(rows.front(),nullptr,false);
+            configureLoginDisplays(document,live);
+        }
+        primary=document.value("ui_primary",std::string());
         auto profiles=[&](const json& record){return readJson(record.at("profile_file").get<std::string>()).value(record.at("source").get<std::string>(),json::object()).value("properties",json::object());};outputProfiles["default"]=profiles(document);if(document.contains("prepared_wallpapers"))for(auto& [output,record]:document["prepared_wallpapers"].items())outputProfiles[output]=profiles(record);
         auto tuning=[&](const json& record){auto image=record.value("image_profile",imageProfile(document));std::array<float,13> values;const char* keys[]={"x","y","zoom","brightness","contrast","saturation","hue","temperature","gamma","vignette","rotation","flip_x","flip_y"};for(int n=0;n<13;n++)values[n]=image.at(keys[n]);return values;};outputImages["default"]=tuning(document);if(document.contains("prepared_wallpapers"))for(auto& [output,record]:document["prepared_wallpapers"].items())outputImages[output]=tuning(record);
         sceneInterval=1./document.value("fps",60);

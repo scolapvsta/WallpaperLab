@@ -1,6 +1,6 @@
 # Wallpaper Lab user guide
 
-This guide describes **0.30.0-beta.1**, a pre-1.0 testing release. See
+This guide describes **0.30.1-beta.1**, a pre-1.0 testing release. See
 [beta status and known issues](STATUS.md) for verified scope and current limits.
 
 For installation, updates, rollback and removal, see the [installation guide](BETA.md).
@@ -557,8 +557,10 @@ wallpapers. Unsupported entries are grouped at the end with individual reasons.
 
 Open **Login UI display** at the top of either tab's right panel. Choose the
 monitor by number, connector and model or select **All displays**. The clock,
-date and form move together, independently of wallpaper assignments. A missing
-connector falls back to the first available display at startup. Check the
+date and form move together, independently of wallpaper assignments. The greeter
+[checks for sleeping or late displays](LOGIN_SCREEN.md#display-startup) for
+up to three seconds. If the selected display is unavailable, the form can
+appear on another awake display for this login. Check the
 selection after moving cables. Use **Live preview** before **Apply at next boot**.
 
 The editor supports an optional magnetic grid, independent widget fonts, colours,

@@ -1,4 +1,6 @@
 #include "login_config.hpp"
+#include "displays.hpp"
+#include <algorithm>
 #include "render_resolution.hpp"
 #include "login_assets.hpp"
 #include "preferences.hpp"
@@ -159,6 +161,37 @@ fs::path prepare(const json& document,const Item& item,const json& desktop,const
         d["source"]=item.path;writeJson(dir/"login.json",d);return dir/"login.json";
     }catch(...){std::error_code ec;fs::remove_all(dir,ec);throw;}
 }
+// Keep wallpaper surfaces on all usable connectors, even if an output has
+// not left standby. Only change the form target in this in-memory session.
+void configureLoginDisplays(json& d,const json& rows){
+    auto displays=parseDisplays(rows);
+    std::vector<std::string> outputs,awake;
+    for(const auto& display:displays){
+        outputs.push_back(display.name);
+        auto row=std::find_if(rows.begin(),rows.end(),[&](const json& r){
+            return r.is_object()&&r.contains("name")&&r["name"]==display.name;
+        });
+        if(row!=rows.end()&&row->value("dpmsStatus",true))awake.push_back(display.name);
+    }
+    // A transient empty reply must not erase the published output list.
+    if(outputs.empty())outputs=d.at("outputs").get<std::vector<std::string>>();
+    if(outputs.empty())return;
+    if(awake.empty())awake=outputs;
+    d["outputs"]=outputs;
+    auto target=d.value("ui_primary",std::string());
+    if(std::find(outputs.begin(),outputs.end(),target)==outputs.end())target=outputs.front();
+    auto mode=d.value("ui_outputs",std::string("primary"));
+    if(mode!="all"&&std::none_of(awake.begin(),awake.end(),[&](const auto& name){
+        return mode=="secondary"?name!=target:name==target;
+    })){
+        target=awake.front();
+        d["ui_outputs"]="primary";
+    }
+    d["ui_primary"]=target;
+    if(!displays.empty()&&d.value("mode",std::string())=="span"&&d.contains("display_layout"))
+        d["render_layout"]=renderLayout(displayCanvas(displays,d),displays);
+}
+
 std::vector<std::string> renderArguments(const json& d,bool windowed){
     std::vector<std::string> a={d.at("renderer"),"--assets-dir",d.at("assets"),"--fps",std::to_string(d.value("fps",60)),"--volume",d.value("muted",true)?"0":"100","--no-audio-processing","--noautomute","--disable-parallax","--no-fullscreen-pause","--lab-profile-file",d.at("profile_file"),"--lab-project",d.at("source")};
     auto limit=d.value("render_limit",std::string());

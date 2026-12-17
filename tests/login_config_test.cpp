@@ -12,6 +12,22 @@ int main(){
  auto root=fs::temp_directory_path()/("lab-login-"+std::to_string(getpid()));setenv("XDG_CONFIG_HOME",(root/"config").c_str(),1);setenv("XDG_STATE_HOME",(root/"state").c_str(),1);
  try{
   auto d=defaults();check(!d["enabled"],"Login must be opt-in");
+  {
+   auto saved=d;saved["mode"]="span";saved["ui_primary"]="DP-2";saved["outputs"]={"DP-1","DP-2"};
+   saved["display_layout"]={{"basis","pixels"}};
+   json rows=json::array({{{"name","DP-1"},{"width",1920},{"height",1080},{"dpmsStatus",true}},
+                          {{"name","DP-2"},{"width",2560},{"height",1440},{"x",1920},{"dpmsStatus",false}}});
+   auto session=saved;configureLoginDisplays(session,rows);
+   check(session["ui_primary"]=="DP-1"&&session["outputs"]==saved["outputs"]&&session["render_layout"].size()==2,"Standby hid the form or dropped a wallpaper");
+   session=saved;session["ui_primary"]="DP-1";session["ui_outputs"]="secondary";configureLoginDisplays(session,rows);
+   check(session["ui_outputs"]=="primary"&&session["ui_primary"]=="DP-1","Secondary-only login inaccessible");
+   session=saved;configureLoginDisplays(session,json::array());
+   check(session["outputs"]==saved["outputs"]&&session["ui_primary"]=="DP-2","Empty probe lost saved outputs");
+   rows[1]["dpmsStatus"]=true;session=saved;configureLoginDisplays(session,rows);
+   check(session["ui_primary"]=="DP-2"&&session["outputs"]==saved["outputs"],"Recovered display did not get the form");
+   rows[1]["disabled"]=true;session=saved;configureLoginDisplays(session,rows);
+   check(session["ui_primary"]=="DP-1"&&session["outputs"].size()==1,"Disabled monitor selected");
+  }
   for(int i=0;i<2;i++){auto old=d;old["template"]=i;old["widgets"]["calendar"]={{"enabled",true}};auto t=validate(old);check(!t.contains("template")&&!t["widgets"].contains("calendar"),"Retired presets/calendar were not migrated");auto p=draw(t,640,360,CanvasState{},1700000000);check(p.rgba.size()==640*360*4,"Native template raster size");for(size_t j=0;j<p.rgba.size();j+=4)for(int k=0;k<3;k++)check(p.rgba[j+k]<=p.rgba[j+3],"Canvas is not premultiplied");}
   auto migrated=defaults();migrated["schema"]=2;migrated["show_welcome"]=false;migrated["widgets"]["media"]={{"enabled",true}};migrated["widgets"]["message"]={{"enabled",true}};migrated=validate(migrated);check(migrated["schema"]==3&&migrated["widgets"].size()==3&&!migrated["widgets"]["login"]["welcome_enabled"].get<bool>(),"Widget migration failed");
   auto snapped=snapPosition(d,0,.363,.141);check(std::abs(snapped[0]-.375)<.001&&std::abs(snapped[1]-.15)<.001,"Grid snap failed");

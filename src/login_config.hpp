@@ -4,6 +4,7 @@
 namespace lab::login {
 inline constexpr std::array<const char*,3> widgets={"clock","date","login"};
 json defaults();
+void configureLoginDisplays(json& document,const json& rows);
 json resetUi(json document,int widget=-1);
 json applyPalette(json document,const unsigned char* rgb,int width,int height);
 json colors(const json& document);

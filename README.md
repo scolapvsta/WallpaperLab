@@ -6,7 +6,7 @@ Animated wallpapers, a native Steam Workshop browser, and a customizable desktop
 carousel for **Arch Linux x86_64**. One application combines a raylib interface
 with the linux-wallpaperengine renderer. GPL-3.0.
 
-**Current version: 0.30.0-beta.1 — open beta, not a stable 1.0 release.**
+**Current version: 0.30.1-beta.1 — open beta, not a stable 1.0 release.**
 **Restore wallpaper at sign-in** now migrates the original wallpaper-only
 startup entry. On Hyprland, Single, Mirror and Span can show a cached frame
 on each connected display while the native renderer loads. This works with
@@ -31,16 +31,16 @@ recommended installer and does not contain the current features.
 
 ## Download and install
 
-[**Download the Arch Linux beta installer**](https://github.com/scolapvsta/WallpaperLab/releases/download/v0.30.0-beta.1/Wallpaper-Lab-0.30.0-beta.1-Arch-x86_64.run)
- · [Release notes and checksums](https://github.com/scolapvsta/WallpaperLab/releases/tag/v0.30.0-beta.1)
+[**Download the Arch Linux beta installer**](https://github.com/scolapvsta/WallpaperLab/releases/download/v0.30.1-beta.1/Wallpaper-Lab-0.30.1-beta.1-Arch-x86_64.run)
+ · [Release notes and checksums](https://github.com/scolapvsta/WallpaperLab/releases/tag/v0.30.1-beta.1)
 
 Open a terminal in the download folder and run:
 
 ```sh
-bash Wallpaper-Lab-0.30.0-beta.1-Arch-x86_64.run
+bash Wallpaper-Lab-0.30.1-beta.1-Arch-x86_64.run
 ```
 
-Alternatively, download [Install-Wallpaper-Lab.sh](https://github.com/scolapvsta/WallpaperLab/releases/download/v0.30.0-beta.1/Install-Wallpaper-Lab.sh) and run `sh Install-Wallpaper-Lab.sh`. This small helper downloads this exact beta installer, checks its published SHA-256 checksum and starts the guided setup. Checksums detect corruption; download only from the official repository.
+Alternatively, download [Install-Wallpaper-Lab.sh](https://github.com/scolapvsta/WallpaperLab/releases/download/v0.30.1-beta.1/Install-Wallpaper-Lab.sh) and run `sh Install-Wallpaper-Lab.sh`. This small helper downloads this exact beta installer, checks its published SHA-256 checksum and starts the guided setup. Checksums detect corruption; download only from the official repository.
 
 The guided installer verifies its payload, checks Arch dependencies, offers to
 install missing packages with `sudo pacman`, and adds Wallpaper Lab to your app

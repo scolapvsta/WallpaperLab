@@ -1,6 +1,6 @@
 # Native login screen (experimental)
 
-Beta 0.30.0-beta.1 includes the native editor previously labeled 2.0–2.5.1, which replaced the SDDM preview experiment. Wallpaper Lab supplies
+Beta 0.30.1-beta.1 includes the native editor previously labeled 2.0–2.5.1, which replaced the SDDM preview experiment. Wallpaper Lab supplies
 its own editor, native wallpaper rendering, widgets and login controls. greetd
 provides PAM authentication and session startup; Hyprland provides the dedicated
 pre-login Wayland compositor. The normal desktop launcher is not required at boot.
@@ -28,6 +28,27 @@ After authentication, the private compositor releases the seat and greetd starts
 the selected user session. User services such as Caelestia can start with that
 session. Display ownership changes may still produce a short blank interval.
 Apply the login draft again to update a previously published greeter.
+
+## Display startup
+
+Choose **Apply at next boot** after updating Wallpaper Lab. The separate
+greeter starts by requesting the saved modes and checking the published
+connectors twice, about 120 ms apart. During a three-second startup window
+it can request a wake for an output in power saving (DPMS) and retry an
+unavailable connector once in its preferred mode, preserving position,
+scale and rotation. These actions run only in the private compositor.
+Live preview leaves monitor power and modes alone.
+
+If a selected display is still missing or asleep, the form can fall back
+to an awake display for this login. The saved choice stays unchanged. A
+display that first appears after the startup window may miss the panorama.
+Firmware, the kernel console and physical panel wake times remain outside
+the greeter's control.
+
+After logging in, inspect `journalctl -b -t login_session.py`. The
+`greeter displays` lines record connector states. The `greeter wallpaper
+layers` line lists the outputs where Hyprland saw this renderer's login
+surfaces at readiness. Neither observation confirms physical panel scanout.
 
 ## Editor and preview
 
