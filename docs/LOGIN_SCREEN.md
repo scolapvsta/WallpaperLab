@@ -1,6 +1,6 @@
 # Native login screen (experimental)
 
-Beta 0.30.2-beta.1 includes the native editor previously labeled 2.0–2.5.1, which replaced the SDDM preview experiment. Wallpaper Lab supplies
+Beta 0.30.3-beta.1 includes the native editor previously labeled 2.0–2.5.1, which replaced the SDDM preview experiment. Wallpaper Lab supplies
 its own editor, native wallpaper rendering, widgets and login controls. greetd
 provides PAM authentication and session startup; Hyprland provides the dedicated
 pre-login Wayland compositor. The normal desktop launcher is not required at boot.
@@ -45,23 +45,33 @@ connectors twice. When all are active, it schedules the second check after
 as the initial cursor target. These settings cannot control the firmware or
 the time a physical panel takes to wake up.
 
-With an unavailable output, checks are spaced about 120 ms apart. During
-a three-second startup window
-it can request a wake for an output in power saving (DPMS) and retry an
-unavailable connector once in its preferred mode, preserving position,
-scale and rotation. These actions run only in the private compositor.
-Live preview leaves monitor power and modes alone.
+When an output is unavailable, the greeter checks again about every 120 ms.
+It can request a wake for an output in power saving (DPMS) and retry an
+unavailable connector in its preferred mode, preserving position, scale and
+rotation. Only the private compositor changes modes or power settings.
 
-If a selected display is still missing or asleep, the form can fall back
-to an awake display for this login. The saved choice stays unchanged. A
-display that first appears after the startup window may miss the panorama.
-Firmware, the kernel console and physical panel wake times remain outside
-the greeter's control.
+Multi-output panoramas wait up to 1.05 seconds for the initial display check.
+Other modes keep the three-second window. If the kernel reported a connected
+display but the private compositor still omits it while another display is
+active, the supervisor can launch the private compositor once more before
+showing the login form. The second check has an 850 ms budget. Compositor
+startup itself may take additional time and the retry may briefly blank the
+screen. There is no restart during authentication.
+
+If a selected display is missing or asleep, the form can fall back to an
+awake display for this login. The saved choice stays unchanged. A panoramic
+wallpaper fills the active area and expands across saved outputs as Wayland
+announces them, without replacing the renderer. The kernel and compositor
+must expose an output for the greeter to draw on it. Port renaming and
+physical panel wake order remain outside the greeter's control.
 
 After logging in, inspect `journalctl -b -t login_session.py`. The
 `greeter displays` lines record connector states. The `greeter wallpaper
 layers` line lists the outputs where Hyprland saw this renderer's login
-surfaces at readiness. Neither observation confirms physical panel scanout.
+surfaces at readiness. For an incomplete panorama, up to two follow-up
+observations report late layers. The `greeter kernel connectors` line records
+kernel state when a display is missing. These diagnostics cannot confirm
+physical panel scanout.
 
 ## Editor and preview
 

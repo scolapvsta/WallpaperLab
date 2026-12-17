@@ -1,0 +1,28 @@
+diff --git a/src/WallpaperEngine/Render/RenderContext.cpp b/src/WallpaperEngine/Render/RenderContext.cpp
+--- a/src/WallpaperEngine/Render/RenderContext.cpp
++++ b/src/WallpaperEngine/Render/RenderContext.cpp
+@@ -44,4 +44,24 @@
+         if (ref->second->getSpanInfo ()) {
+             const auto calibrated = Helpers::SpanGeometry::rect (viewport->name, position, size);
++            // The login session can start before all saved outputs exist. Only
++            // include mapped siblings of this wallpaper in the visible panorama.
++            if (labLoginActive ()) {
++                glm::ivec2 lo { calibrated.x, calibrated.y };
++                glm::ivec2 hi = lo + glm::ivec2 { calibrated.z, calibrated.w };
++                for (const auto& [name, other] : getOutput ().getViewports ()) {
++                    if (other == viewport) continue;
++                    const auto sibling = m_wallpapers.find (name);
++                    if (sibling == m_wallpapers.end () || sibling->second != ref->second) continue;
++                    const auto rect = Helpers::SpanGeometry::rect (name, other->globalPosition, other->logicalSize);
++                    lo = glm::min (lo, glm::ivec2 { rect.x, rect.y });
++                    hi = glm::max (hi, glm::ivec2 { rect.x + rect.z, rect.y + rect.w });
++                }
++                auto span = *ref->second->getSpanInfo ();
++                const glm::ivec4 bounds { lo, hi - lo };
++                if (span.totalBounds != bounds) {
++                    span.totalBounds = bounds;
++                    ref->second->setSpanInfo (span);
++                }
++            }
+             position = { calibrated.x, calibrated.y };
+             size = { calibrated.z, calibrated.w };

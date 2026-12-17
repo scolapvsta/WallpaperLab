@@ -1,9 +1,8 @@
 # Current beta status
 
-Version **0.30.2-beta.1** shortens display checks on healthy outputs and coordinates
-renderer shutdown with the private compositor in the
-[login session](LOGIN_SCREEN.md#display-startup). Reapply the login draft to
-update an existing greeter.
+Version **0.30.3-beta.1** allows a saved monitor to join a running
+[login panorama](LOGIN_SCREEN.md#display-startup). Apply the login draft
+again to update an existing greeter.
 See the [verification report](../tests/RESULTS.md) for measurements and limitations.
 
 ## Version mapping and release policy
@@ -24,7 +23,8 @@ See the [verification report](../tests/RESULTS.md) for measurements and limitati
 | 0.29.0-beta.1 | Legacy startup migration and per-output native session frames |
 | 0.30.0-beta.1 | Direct login UI display selection in both editor tabs |
 | 0.30.1-beta.1 | Bounded display recovery and per-output greeter diagnostics |
-| **0.30.2-beta.1** | Faster checks on active displays and coordinated greeter shutdown |
+| 0.30.2-beta.1 | Faster checks on active displays and coordinated greeter shutdown |
+| **0.30.3-beta.1** | Late monitor attachment and bounded display discovery for login panoramas |
 
 The executable, build manifest, installer, full source archive and release tag
 use the same complete version. Subsequent releases use `0.x.y-beta.N` and GitHub's

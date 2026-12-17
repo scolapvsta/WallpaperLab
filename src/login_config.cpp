@@ -133,7 +133,7 @@ fs::path prepare(const json& document,const Item& item,const json& desktop,const
         }
         d["project"]=project.string();d["assets"]=item.origin=="local"&&item.type!="scene"?project.string():assetsPath();
         if(!fs::is_directory(d["assets"].get<std::string>()))throw std::invalid_argument("Wallpaper Engine assets are unavailable");
-        try{auto rows=capture({"hyprctl","monitors","-j"});if(!rows.empty()){d["monitors"]=json::array();for(auto& row:json::parse(rows.front())){json screen;for(auto key:{"name","width","height","x","y","scale","transform","refreshRate"})if(row.contains(key))screen[key]=row[key];d["monitors"].push_back(screen);}}}catch(...){}
+        try{auto rows=capture({"hyprctl","monitors","-j"});if(!rows.empty()){d["monitors"]=json::array();for(auto& row:json::parse(rows.front())){json screen;for(auto key:{"name","width","height","x","y","scale","transform","refreshRate","physicalWidth","physicalHeight"})if(row.contains(key))screen[key]=row[key];d["monitors"].push_back(screen);}}}catch(...){}
         const auto screens=parseDisplays(d.value("monitors",json::array()));
         d["render_limit"]=loginLimit(loginOutput(screens,d),desktop,d,item.path);
         d["language"]=desktop.value("language",std::string("en"));d["outputs"]=outputs;d["title"]=item.title;d["renderer"]=fs::read_symlink("/proc/self/exe").string();
@@ -177,7 +177,6 @@ void configureLoginDisplays(json& d,const json& rows){
     if(outputs.empty())outputs=d.at("outputs").get<std::vector<std::string>>();
     if(outputs.empty())return;
     if(awake.empty())awake=outputs;
-    d["outputs"]=outputs;
     auto target=d.value("ui_primary",std::string());
     if(std::find(outputs.begin(),outputs.end(),target)==outputs.end())target=outputs.front();
     auto mode=d.value("ui_outputs",std::string("primary"));
@@ -188,8 +187,31 @@ void configureLoginDisplays(json& d,const json& rows){
         d["ui_outputs"]="primary";
     }
     d["ui_primary"]=target;
-    if(!displays.empty()&&d.value("mode",std::string())=="span"&&d.contains("display_layout"))
-        d["render_layout"]=renderLayout(displayCanvas(displays,d),displays);
+    // Keep form availability tied to live screens. A panorama also subscribes
+    // to saved connectors so Wayland can add their layers after startup.
+    if(d.value("mode",std::string())=="span"){
+        auto published=d.at("outputs").get<std::vector<std::string>>();
+        bool late=false;
+        for(const auto& name:published){
+            if(name.empty()||name.size()>128||name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.")!=std::string::npos)continue;
+            if(std::find(outputs.begin(),outputs.end(),name)==outputs.end()){
+                outputs.push_back(name);
+                late=true;
+            }
+        }
+        // Use a complete calibration or let the engine use live Wayland
+        // geometry. A partial layout would reject a newly attached output.
+        d.erase("render_layout");
+        if(late)displays=parseDisplays(d.value("monitors",json::array()));
+        if(!displays.empty()&&d.contains("display_layout")&&displays.size()==outputs.size()&&
+           std::all_of(displays.begin(),displays.end(),[&](const auto& screen){
+               return std::find(outputs.begin(),outputs.end(),screen.name)!=outputs.end();
+           })){
+            try{d["render_layout"]=renderLayout(displayCanvas(displays,d),displays);}
+            catch(const std::runtime_error&){if(!late)throw;}
+        }
+    }
+    d["outputs"]=outputs;
 }
 
 std::vector<std::string> renderArguments(const json& d,bool windowed){

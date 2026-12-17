@@ -8,9 +8,27 @@ outside Git under `local/` or isolated XDG directories.
 
 ## Current beta baseline
 
-The current version is **0.30.2-beta.1**. Earlier 1.x–2.x labels below identify
+The current version is **0.30.3-beta.1**. Earlier 1.x–2.x labels below identify
 historical development snapshots, not stable support guarantees. Current scope,
 known issues and release criteria are tracked in [beta status](../docs/STATUS.md).
+
+## Late login panorama outputs — 2026-12-17 (0.30.3-beta.1)
+
+- Passed 25/25 CTest cases, including catalog, process lifecycle, login
+  layout and deployment. Fixtures covered missing and disabled outputs,
+  complete versus partial calibration, kernel/compositor disagreement,
+  a single private compositor retry and no retry for an unplugged display.
+- Built the updated engine with the ordered login hotplug patch. In an
+  isolated Hyprland session the native preview became ready with only the
+  right output available. Adding the missing left output produced two
+  login layers with the same renderer PID. A generated horizontal gradient
+  yielded red-channel samples of 8, 64, 120 on the left and 125, 180, 236
+  on the right, confirming distinct consecutive slices. The nested session
+  also passed a mock greetd handoff. Automatic input wake was disabled in
+  the test compositor to keep the standby fixture asleep until the probe.
+- The compositor retry was tested with a process fixture. Physical cold
+  boot, panel link training, live PAM authentication and real hotplug
+  during password entry remain unverified.
 
 ## Greeter handoff — 2026-12-17 (0.30.2-beta.1)
 

@@ -26,7 +26,14 @@ int main(){
    rows[1]["dpmsStatus"]=true;session=saved;configureLoginDisplays(session,rows);
    check(session["ui_primary"]=="DP-2"&&session["outputs"]==saved["outputs"],"Recovered display did not get the form");
    rows[1]["disabled"]=true;session=saved;configureLoginDisplays(session,rows);
-   check(session["ui_primary"]=="DP-1"&&session["outputs"].size()==1,"Disabled monitor selected");
+   check(session["ui_primary"]=="DP-1"&&session["outputs"].size()==2&&!session.contains("render_layout"),"Disabled monitor lost its subscription or received the form");
+   rows[1]["disabled"]=false;
+   saved["monitors"]=rows;
+   session=saved;configureLoginDisplays(session,json::array({rows[1]}));
+   check(session["ui_primary"]=="DP-2"&&session["outputs"]==json::array({"DP-2","DP-1"}),"Late left monitor lost its panorama subscription");
+   check(session["render_layout"].size()==2&&session["render_layout"]["DP-1"][0]==0&&session["render_layout"]["DP-2"][0]==1920,"Late panorama lost saved coordinates");
+   session=saved;session["mode"]="mirror";configureLoginDisplays(session,json::array({rows[1]}));
+   check(session["outputs"]==json::array({"DP-2"}),"Changed non-span output selection");
   }
   for(int i=0;i<2;i++){auto old=d;old["template"]=i;old["widgets"]["calendar"]={{"enabled",true}};auto t=validate(old);check(!t.contains("template")&&!t["widgets"].contains("calendar"),"Retired presets/calendar were not migrated");auto p=draw(t,640,360,CanvasState{},1700000000);check(p.rgba.size()==640*360*4,"Native template raster size");for(size_t j=0;j<p.rgba.size();j+=4)for(int k=0;k<3;k++)check(p.rgba[j+k]<=p.rgba[j+3],"Canvas is not premultiplied");}
   auto migrated=defaults();migrated["schema"]=2;migrated["show_welcome"]=false;migrated["widgets"]["media"]={{"enabled",true}};migrated["widgets"]["message"]={{"enabled",true}};migrated=validate(migrated);check(migrated["schema"]==3&&migrated["widgets"].size()==3&&!migrated["widgets"]["login"]["welcome_enabled"].get<bool>(),"Widget migration failed");

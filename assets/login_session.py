@@ -123,11 +123,32 @@ def monitor_states(timeout=.4):
     return states
 
 
+def connector_states(drm=Path('/sys/class/drm')):
+    """Read kernel connector state without opening a device or changing modes."""
+    result={}
+    for path in drm.glob('card*-*/status'):
+        match=re.fullmatch(r'card[0-9]+-(.+)',path.parent.name)
+        if not match:continue
+        try:state=path.read_text().strip()
+        except OSError:continue
+        if state in ('connected','disconnected','unknown'):
+            result[match[1]]=state
+    return result
+
+
+def needs_rescan(states,initial,current):
+    # A compositor started during DP link training can miss a connector
+    # already seen by DRM. Avoid restarting for genuinely unplugged screens.
+    return 'on' in states.values() and any(
+        state=='missing' and (name in initial or current.get(name)=='connected')
+        for name,state in states.items())
+
+
 def settle_displays(document,timeout=3.0):
     """Run only in the private greeter, before the renderer chooses its span."""
     expected={m['name']:m for m in document.get('monitors',[])
               if isinstance(m.get('name'),str) and re.fullmatch(r'[A-Za-z0-9_.-]{1,128}',m['name'])}
-    if not expected:return
+    if not expected:return {}
     start=time.monotonic()
     deadline=start+timeout
     previous=None
@@ -139,7 +160,7 @@ def settle_displays(document,timeout=3.0):
         if current!=previous:
             syslog.syslog('Wallpaper Lab: greeter displays '+json.dumps(current,sort_keys=True))
         # Two observations avoid taking a transient one-output layout as final.
-        if current==previous and all(state=='on' for state in current.values()):return
+        if current==previous and all(state=='on' for state in current.values()):return current
         previous=current
         for name,state in current.items():
             remaining=deadline-time.monotonic()
@@ -160,7 +181,27 @@ def settle_displays(document,timeout=3.0):
             syslog.syslog(f'Wallpaper Lab: greeter {name} {action} {result}')
         interval=.016 if all(state=='on' for state in current.values()) else .12
         time.sleep(max(0,min(interval,deadline-time.monotonic())))
-    syslog.syslog('Wallpaper Lab: greeter display wait expired, using available outputs')
+    return previous or {}
+
+
+def prepare_displays(document,cache):
+    panorama=document.get('mode')=='span' and len(document.get('outputs',[]))>1
+    retry=os.environ.get('WALLPAPER_LAB_RESCAN')=='1'
+    # A late panorama output can now attach after readiness.
+    states=settle_displays(document,timeout=(.85 if retry else 1.05) if panorama else 3.)
+    if 'missing' not in states.values():return True
+    kernel=connector_states()
+    initial=set(os.environ.get('WALLPAPER_LAB_CONNECTED','').split(','))
+    observed={name:kernel.get(name,'unavailable') for name in states}
+    syslog.syslog('Wallpaper Lab: greeter kernel connectors '+json.dumps(observed,sort_keys=True))
+    if panorama and not retry and needs_rescan(states,initial,kernel):
+        # No renderer or PAM conversation exists yet. The parent starts one
+        # fresh private compositor to obtain a new DRM enumeration.
+        (cache/'rescan').touch(mode=0o600)
+        syslog.syslog('Wallpaper Lab: greeter requesting one fresh connector scan')
+        hypr_query('eval','hl.dispatch(hl.dsp.exit())',timeout=.5)
+        return False
+    return True
 
 
 def report_layers(pid):
@@ -172,23 +213,32 @@ def report_layers(pid):
                      if any(layer.get('namespace')=='wallpaper-lab-login' and layer.get('pid')==pid
                             for level in output['levels'].values() for layer in level))
         syslog.syslog('Wallpaper Lab: greeter wallpaper layers '+json.dumps(names))
+        return set(names)
     except (ValueError,TypeError,KeyError,AttributeError):
         syslog.syslog('Wallpaper Lab: greeter wallpaper layers unavailable')
+        return set()
 
 
-def await_release(child,channel,ready):
+def await_release(child,channel,ready,expected=()):
     """Wait for greetd acknowledgement or renderer exit, without idle polling."""
     fd=os.pidfd_open(child.pid)
     try:
         deadline=time.monotonic()+30
         reported=False
+        followups=[]
         while True:
+            now=time.monotonic()
             if not reported and ready.exists():
-                report_layers(child.pid)
+                layers=report_layers(child.pid)
                 reported=True
-            remaining=deadline-time.monotonic()
+                if expected and set(expected)-layers:followups=[now+1.5,now+4.]
+            elif followups and now>=followups[0]:
+                followups.pop(0)
+                if not set(expected)-report_layers(child.pid):followups.clear()
+            remaining=deadline-now
             if not reported and remaining<=0:return False
-            readable,_,_=select.select([channel,fd],[],[],None if reported else min(.04,remaining))
+            timeout=max(0,followups[0]-time.monotonic()) if followups else None
+            readable,_,_=select.select([channel,fd],[],[],timeout if reported else min(.04,remaining))
             if readable:
                 return channel in readable and channel.recv(1)==b'S'
     except ConnectionError:return False
@@ -199,7 +249,9 @@ def inside(bundle):
     runtime=bundle/'runtime';env=os.environ.copy();env['LD_LIBRARY_PATH']=':'.join(str(runtime/p)for p in ['.','lib','deps'])
     state=Path(os.environ.get('WALLPAPER_LAB_LOGIN_STATE','/var/lib/wallpaper-lab-login'));env['WALLPAPER_LAB_LOGIN_STATE']=str(state)
     cache=Path(os.environ['XDG_RUNTIME_DIR'])/'wallpaper-lab-login';cache.mkdir(mode=0o700,exist_ok=True)
-    settle_displays(json.loads((bundle/'login.json').read_text()))
+    document=json.loads((bundle/'login.json').read_text())
+    if not prepare_displays(document,cache):return 0
+    expected=document.get('outputs',[]) if document.get('mode')=='span' else []
     for name in ['login.json','fallback.json']:
         ready=cache/'ready';ready.unlink(missing_ok=True)
         receiver,sender=socket.socketpair()
@@ -212,7 +264,7 @@ def inside(bundle):
             except OSError:
                 child.wait();continue
             try:
-                if not await_release(child,receiver,ready):continue
+                if not await_release(child,receiver,ready,expected):continue
                 # Publish success before exit can disconnect the Wayland client.
                 (cache/'session-started').touch(mode=0o600)
                 syslog.syslog('Wallpaper Lab: authenticated, releasing greeter compositor')
@@ -238,17 +290,27 @@ def main():
         config.write_text(compositor_config(bundle,command))
         env=greeter_environment(work,state)
         cache=Path(os.environ['XDG_RUNTIME_DIR'])/'wallpaper-lab-login';cache.mkdir(mode=0o700,exist_ok=True)
-        for name in ['session-started','failed','ready']:(cache/name).unlink(missing_ok=True)
-        with(cache/'compositor.log').open('w')as log:
-            child=subprocess.Popen(compositor_command(work,config),env=env,stdout=log,stderr=log,start_new_session=True)
-            try:identity=process_identity(child.pid)
-            except OSError:identity=None
-            if identity:
-                try:
-                    deadline=time.monotonic()+75
-                    while child.poll()is None and not(cache/'ready').exists()and time.monotonic()<deadline:time.sleep(.1)
-                    if(cache/'ready').exists():child.wait()
-                finally:stop_child(child,identity,group=True)
+        for name in ['session-started','failed','ready','rescan']:(cache/name).unlink(missing_ok=True)
+        env['WALLPAPER_LAB_CONNECTED']=','.join(n for n,v in connector_states().items() if v=='connected')
+        deadline=time.monotonic()+75
+        for attempt in range(2):
+            env['WALLPAPER_LAB_RESCAN']=str(attempt)
+            with(cache/'compositor.log').open('a' if attempt else 'w')as log:
+                child=subprocess.Popen(compositor_command(work,config),env=env,stdout=log,stderr=log,start_new_session=True)
+                try:identity=process_identity(child.pid)
+                except OSError:identity=None
+                if identity:
+                    try:
+                        while child.poll()is None and not(cache/'ready').exists()and time.monotonic()<deadline:
+                            if (cache/'rescan').exists():
+                                try:child.wait(timeout=2)
+                                except subprocess.TimeoutExpired:pass
+                                break
+                            time.sleep(.1)
+                        if(cache/'ready').exists():child.wait()
+                    finally:stop_child(child,identity,group=True)
+            if not (cache/'rescan').exists() or any((cache/n).exists() for n in ('ready','failed','session-started')):break
+            (cache/'rescan').unlink()
         marker=cache/'session-started'
         if marker.exists():
             marker.unlink()

@@ -118,6 +118,45 @@ class LoginDeployment(unittest.TestCase):
         self.assertEqual(len(commands),2)
         self.assertNotIn('DP-1',str(commands))
         with self.assertRaises(ValueError):s.monitor_rule(monitor|dict(name='invalid"output'))
+    def test_missing_panorama_rescan(self):
+        for name,state in [('card1-DP-1','connected'),('card1-DP-2','disconnected')]:
+            path=self.root/name;path.mkdir();(path/'status').write_text(state+'\n')
+        kernel=s.connector_states(self.root)
+        self.assertEqual(kernel,{'DP-1':'connected','DP-2':'disconnected'})
+        missing={'DP-1':'on','DP-2':'missing'}
+        self.assertFalse(s.needs_rescan(missing,{},kernel))
+        self.assertTrue(s.needs_rescan(missing,{'DP-2':'connected'},kernel))
+        self.assertFalse(s.needs_rescan({'DP-1':'missing'},kernel,kernel))
+        self.assertFalse(s.needs_rescan({'DP-1':'asleep','DP-2':'on'},kernel,kernel))
+        doc=dict(mode='span',outputs=['DP-1','DP-2'])
+        with patch.dict(os.environ,{'WALLPAPER_LAB_RESCAN':'0','WALLPAPER_LAB_CONNECTED':'DP-1'}),patch.object(s,'settle_displays',return_value=missing),patch.object(s,'connector_states',return_value={'DP-2':'connected'}),patch.object(s,'hypr_query') as query,patch.object(s.syslog,'syslog'):
+            self.assertTrue(s.prepare_displays(doc|dict(mode='mirror'),self.root))
+            self.assertFalse(s.prepare_displays(doc,self.root))
+            self.assertTrue((self.root/'rescan').exists())
+            os.environ['WALLPAPER_LAB_RESCAN']='1'
+            self.assertTrue(s.prepare_displays(doc,self.root))
+            query.assert_called_once_with('eval','hl.dispatch(hl.dsp.exit())',timeout=.5)
+    def test_rescan_before_renderer_only(self):
+        cache=self.root/'wallpaper-lab-login'
+        (self.root/'login.json').write_text('{}')
+        attempts=[]
+        def command(work,config):
+            attempts.append(work)
+            script="""import os
+from pathlib import Path
+cache=Path(os.environ['XDG_RUNTIME_DIR'])/'wallpaper-lab-login'
+if os.environ['WALLPAPER_LAB_RESCAN']=='0':
+    (cache/'rescan').touch()
+else:
+    assert not (cache/'rescan').exists()
+    (cache/'ready').touch()
+    (cache/'session-started').touch()
+"""
+            return [sys.executable,'-c',script]
+        with patch.dict(os.environ,{'XDG_RUNTIME_DIR':str(self.root),'GREETD_SOCK':'fixture'}),patch.object(s.sys,'argv',['session',str(self.root)]),patch.object(s,'compositor_command',side_effect=command),patch.object(s.syslog,'syslog'),patch.object(s.os,'execvp',side_effect=AssertionError('unexpected fallback')):
+            self.assertEqual(s.main(),0)
+        self.assertEqual(len(attempts),2)
+        self.assertFalse((cache/'rescan').exists())
     def test_greeter_diagnostics(self):
         layer=dict(namespace='wallpaper-lab-login',pid=98)
         data={'DP-1':{'levels':{'3':[layer]}},'DP-2':{'levels':{'3':[layer|dict(pid=99)]}}}
