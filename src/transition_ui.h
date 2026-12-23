@@ -3,11 +3,12 @@ static const char* transitionNames[]={"Nessuna","Dissolvenza incrociata","Dissol
 static double transitionStarted=0;static Shader transitionShader;static RenderTexture2D transitionCanvas;static Vector2 transitionOrigin;
 static Rectangle switcherEye,transitionEye,switcherCustomize,transitionCustomize;
 static const char* awwwTransitionNames[]={"none","simple","fade","left","right","top","bottom","wipe","wave","grow","center","any","outer","random"};
-static void TransitionControls(int x,int* y,int w){
+static void TransitionControls(int x,int* y,int w,bool horizontal){
  const char* layouts[]={lab_tr("Griglia"),lab_tr("Fiume"),lab_tr("Verticale"),lab_tr("Onda")};int at=lab_option("carousel_layout"),v=Choice(20,x,y,w-94,lab_tr("Stile dello switcher"),layouts,4,at);if(v!=at)lab_set_option("carousel_layout",v);
  switcherCustomize=(Rectangle){x+w-82,*y-43,36,34};switcherEye=(Rectangle){x+w-38,*y-43,36,34};
  if(GlyphButton(switcherCustomize,UI_CUSTOM,false,true,"")){animationCustomize=1;animationOpened=GetTime();choiceOpen=-1;}
  if(GlyphButton(switcherEye,UI_EYE,false,!applying,"")){switcherPreview=true;animationOpened=GetTime();choiceOpen=-1;}
+ if(horizontal){x+=w+22;*y-=43;}
  bool awww=lab_option("wallpaper_backend")==1;const char* transitions[9];for(int n=0;n<9;n++)transitions[n]=lab_tr(transitionNames[n]);const char* key=awww?"awww_transition":"transition_type";at=lab_option(key);v=Choice(22,x,y,w-94,lab_tr("Transizione"),awww?awwwTransitionNames:transitions,awww?14:9,at);if(v!=at)lab_set_option(key,v);
  transitionCustomize=(Rectangle){x+w-82,*y-43,36,34};transitionEye=(Rectangle){x+w-38,*y-43,36,34};
  if(GlyphButton(transitionCustomize,UI_CUSTOM,false,true,"")){animationCustomize=2;animationOpened=GetTime();choiceOpen=-1;}

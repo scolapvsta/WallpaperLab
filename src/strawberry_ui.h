@@ -73,8 +73,8 @@ static void BerryBackdrop(int width,int height){
  }
 }
 static void BerryCookie(Rectangle r,Color state){
- Color crust=ThemeHex(0xc99953),dough=ColorLerp(ThemeHex(0xffe4a0),state,.06f);crust.a=dough.a=state.a;
+ Color crust=ColorLerp(state,AppTheme.border,.32f),dough=ColorLerp(state,ThemeHex(0xffefcf),.1f);crust.a=dough.a=state.a;
  DrawRectangleRounded((Rectangle){r.x,r.y+1,r.width,r.height-1},1,24,crust);
  DrawRectangleRounded((Rectangle){r.x+2,r.y+1,r.width-4,r.height-4},1,24,dough);
- if(r.width>16&&r.height>16)DrawRectangleRoundedLinesEx((Rectangle){r.x+5,r.y+4,r.width-10,r.height-9},1,24,1,Fade(crust,.38f));
+ if(r.width>16&&r.height>16)DrawRectangleRoundedLinesEx((Rectangle){r.x+5,r.y+4,r.width-10,r.height-9},1,24,1,Fade(WHITE,.36f));
 }

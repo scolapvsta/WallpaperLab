@@ -7,6 +7,11 @@ carousel for **Arch Linux x86_64**. One application combines a raylib interface
 with the linux-wallpaperengine renderer. GPL-3.0.
 
 **Current version: 0.30.3-beta.1 — open beta, not a stable 1.0 release.**
+
+This development branch previews a redesigned [library and carousel](docs/USER_GUIDE.md#search-and-navigation)
+and [theme controls](docs/THEMES.md). The published 0.30.3-beta.1 package still
+uses the previous interface.
+
 **Restore wallpaper at sign-in** now migrates the original wallpaper-only
 startup entry. On Hyprland, Single, Mirror and Span can show a cached frame
 on each connected display while the native renderer loads. This works with

@@ -15,21 +15,44 @@ static void ApplyTheme(void){
  uiSurfaceAlpha=lab_option("simple_ui")?1:1-Clamp(themeTransparencyPreview>=0?themeTransparencyPreview:lab_option("window_transparency"),0,30)/100.f;
  AppTheme.bg=ThemeHex(t->bg);surface=ThemeHex(t->surface);AppTheme.text=ThemeHex(t->text);muted=ThemeHex(t->muted);AppTheme.border=ThemeHex(t->accent);themeRoundness=StrawberryTheme()?1.7f:t->radius;
  if(!StrawberryTheme()&&t->effect==7&&!lab_option("reduce_motion"))AppTheme.border=ColorFromHSV(IsWindowReady()?fmodf(GetTime()*10,360):215,.55f,1);
- control=ColorLerp(surface,AppTheme.text,t->light?.055f:.055f);controlHover=ColorLerp(surface,AppTheme.border,t->light?.13f:.19f);lineColor=ColorLerp(surface,AppTheme.text,t->light?.19f:.16f);
+ control=ColorLerp(surface,AppTheme.text,t->light?.062f:.052f);controlHover=ColorLerp(surface,AppTheme.border,t->light?.13f:.19f);lineColor=ColorLerp(surface,AppTheme.text,t->light?.12f:.095f);
  AppTheme.bg.a=surface.a=control.a=controlHover.a=roundf(uiSurfaceAlpha*255);AppTheme.idle=control;AppTheme.hover=controlHover;
+}
+// Keep the corner radius in logical pixels for both wide rows and narrow tools.
+static float Corners(Rectangle r,float px){
+ return Clamp(2*px/fmaxf(1,fminf(r.width,r.height)),0,1);
+}
+static Color AccentInk(void){
+ return labThemes[themeId].light?WHITE:ThemeHex(0x101318);
+}
+static Color DangerInk(void){
+ return labThemes[themeId].light?ThemeHex(0xac2341):ThemeHex(0xff9199);
+}
+static void SurfaceShadow(Rectangle r,float radius){
+ if(lab_option("simple_ui"))return;
+ for(int i=3;i>0;i--){
+  float a=i*3;
+  Rectangle layer={r.x-a,r.y-a*.35f,r.width+a*2,r.height+a*2};
+  DrawRectangleRounded(layer,Corners(layer,radius+a),10,Fade(BLACK,.065f));
+ }
 }
 static void ThemePanel(Rectangle r,float roundness,int segments,Color color){
  if(CyberTheme()){CyberPanel(r,color);return;}
  if(PixelTheme()){PixelPanel(r,color);return;}
- if(DefaultTheme()){DrawRectangleRounded(r,Clamp(roundness,0,1),segments,color);if(r.width>28&&r.height>24)DrawRectangleRoundedLinesEx(r,Clamp(roundness,0,1),segments,1,Fade(AppTheme.border,.13f));return;}
+ if(DefaultTheme()){
+  float curve=roundness>=1?1:Corners(r,r.height>130?14:r.height>50?10:7);
+  DrawRectangleRounded(r,curve,segments,color);
+  if(r.width>28&&r.height>24)DrawRectangleRoundedLinesEx(r,curve,segments,1,Fade(AppTheme.text,r.height>130?.105f:.06f));
+  return;
+ }
  if(StrawberryTheme()){
-  DrawRectangleRounded(r,Clamp(roundness*1.7f,.08f,1),segments,color);
-  if(r.width>90&&r.height>28)DrawRectangleRoundedLinesEx(r,Clamp(roundness*1.7f,.08f,1),segments,1,Fade(AppTheme.border,.25f));
-  if(r.width>180&&r.height>220){BerryLace(r.x+8,r.y+1,r.width-16);BerryBow(r.x+r.width-18,r.y+12,.5f);}
+  DrawRectangleRounded(r,Corners(r,r.height>80?16:9),segments,color);
+  if(r.width>90&&r.height>28)DrawRectangleRoundedLinesEx(r,Corners(r,r.height>80?16:9),segments,1,Fade(AppTheme.border,.25f));
+  if(r.width>400&&r.height>220)BerryLace(r.x+22,r.y+1,r.width-44);
   return;
  }
  float radius=Clamp(roundness*themeRoundness,0,1);int effect=labThemes[themeId].effect;
- if((effect==1||effect==3&&!lab_option("light_theme")||effect==6||effect==7)&&r.width>28&&r.height>24){
+ if((effect==1||(effect==3&&!lab_option("light_theme"))||effect==6||effect==7)&&r.width>28&&r.height>24){
   for(int n=3;n>0;n--)DrawRectangleRoundedLinesEx((Rectangle){r.x-n,r.y-n,r.width+2*n,r.height+2*n},radius,segments,1,Fade(AppTheme.border,.035f));
  }
  if(effect==11){DrawRectangleRec(r,color);DrawRectangleLinesEx(r,1,Fade(AppTheme.border,.38f));if(r.width>400&&r.height>250){for(int n=0;n<3;n++){DrawRectangle(r.x+5+n*6,r.y+5,4,4,Fade(AppTheme.border,.45f));}DrawRectangle(r.x+3,r.y+r.height-4,r.width-6,2,Fade(AppTheme.border,.15f));}}else DrawRectangleRounded(r,radius,segments,color);
@@ -45,7 +68,13 @@ static void ThemeButton(Rectangle r,Color color,bool textOnly){
  if(CyberTheme()&&textOnly&&r.width>70){DrawRectangle(r.x+6,r.y+8,2,fminf(12,r.height-16),Fade(CyberSecondary(),.65f));}
 }
 static void ButtonFeedback(Rectangle r,bool hot,bool pressed,bool active){
- if(StrawberryTheme()){
+ if(DefaultTheme()){
+  if(hot||active)DrawRectangleRoundedLinesEx(r,Corners(r,7),10,1,Fade(AppTheme.border,hot?.52f:.28f));
+  if(pressed)DrawRectangleRounded(r,Corners(r,7),10,Fade(BLACK,.16f));
+ }else if(CyberTheme()){
+  if(hot||active)DrawRectangle(r.x+8,r.y+r.height-2,r.width-16,2,hot?CyberSecondary():AppTheme.border);
+  if(pressed)CyberPanel(r,Fade(BLACK,.18f));
+ }else if(StrawberryTheme()){
   if(hot||active)DrawRectangleRoundedLinesEx((Rectangle){r.x+1,r.y+1,r.width-2,r.height-2},1,20,hot?2:1.3f,Fade(AppTheme.border,pressed?.9f:hot?.75f:.5f));
   if(hot)DrawRectangleRounded((Rectangle){r.x+5,r.y+4,r.width-10,r.height-8},1,20,Fade(pressed?ThemeHex(0xc9974f):WHITE,pressed?.15f:.2f));
  }else if(PixelTheme()){
@@ -126,5 +155,5 @@ static void ThemeWindowTrim(int sw,int sh){
 // Plain Default styling is shared by the popup and all four previews.
 static void SwitcherBackdrop(int w,int h,bool wave){
  Rectangle tray=wave?(Rectangle){0,h*.29f,w,h*.42f}:(Rectangle){0,0,w,h};
- ThemePanel(tray,.12f,12,Fade(surface,.98f));
+ DrawRectangleRounded(tray,Corners(tray,16),12,Fade(surface,.96f));
 }

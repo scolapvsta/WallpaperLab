@@ -43,11 +43,18 @@ int main(){
             }
             check(fabsf(sum-1)<0.0002f,"rapid scrolling created multiple growing focus envelopes");
         }
-        for(int width=250;width<2200;width++){
-            auto grid=library_grid_layout(width,246);
-            check(grid.columns>0&&grid.tile>=210&&grid.tile<=300,"resizing produced unreadable library tiles");
-            check(grid.columns*grid.tile+(grid.columns-1)*22+40<=width+0.1f,"library columns overflow available width");
+        for(float preferred : {210.f,220.f,246.f,292.f,340.f,360.f}){
+            for(int width=250;width<3841;width++){
+                auto grid=library_grid_layout(width,preferred);
+                check(grid.columns>0&&grid.tile>=210&&grid.tile<=std::max(300.f,preferred),
+                      "resizing produced unreadable library tiles");
+                check(grid.columns*grid.tile+(grid.columns-1)*22+40<=width+0.1f,
+                      "library columns overflow available width");
+                check(std::round(grid.tile*.64f)>80,"cover controls overlap");
+            }
         }
+        check(library_grid_layout(1440,340).tile>library_grid_layout(1440,292).tile,
+              "gallery density should use the extra space for artwork");
         check(library_grid_layout(790,246).columns==3,"grid should shrink tiles before dropping a column");
         auto threeH=popup_layout(1,3,800,640),threeV=popup_layout(2,3,800,640);
         check(threeH.width==3*threeH.tile&&threeV.height==3*threeV.tile,"three-card river must fit complete settled thumbnails");

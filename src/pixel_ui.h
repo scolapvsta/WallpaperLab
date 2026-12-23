@@ -16,11 +16,11 @@ static void PixelCharacter(float x,float y,float scale,int kind,int frame){
  }
 }
 static void PixelPanel(Rectangle r,Color color){
- Color rim=Fade(AppTheme.border,.45f);DrawRectangle(r.x+3,r.y+3,r.width,r.height,Fade(BLACK,.32f));DrawRectangleRec(r,color);DrawRectangleLinesEx(r,2,rim);
+ Color rim=Fade(AppTheme.border,.28f);DrawRectangle(r.x+3,r.y+3,r.width,r.height,Fade(BLACK,.32f));DrawRectangleRec(r,color);DrawRectangleLinesEx(r,2,rim);
  if(r.width>24&&r.height>24){DrawRectangle(r.x+3,r.y+3,r.width-6,2,Fade(WHITE,.08f));DrawRectangle(r.x+r.width-5,r.y+r.height-5,3,3,AppTheme.border);}
 }
 static void DefaultBackdrop(int w,int h){
- int p=ActiveBackgroundPreset();DrawRectangleGradientV(0,0,w,h,AppTheme.bg,ColorLerp(AppTheme.bg,AppTheme.border,.045f));
+ int p=ActiveBackgroundPreset();DrawRectangleGradientV(0,0,w,h,AppTheme.bg,ColorLerp(AppTheme.bg,AppTheme.border,.025f));
  if(p==1)for(int x=0;x<w;x+=48)for(int y=0;y<h;y+=48){DrawLine(x,y,x+8,y,Fade(AppTheme.border,.1f));DrawLine(x,y,x,y+8,Fade(AppTheme.border,.1f));}
  if(p==2)for(int i=0;i<12;i++)DrawEllipseLines(w*.8f,h*.68f,100+i*30,45+i*22,Fade(AppTheme.border,.055f));
  if(p==3)for(int x=18;x<w;x+=36)for(int y=18;y<h;y+=36)DrawCircle(x,y,1,Fade(AppTheme.border,.1f));
@@ -66,12 +66,12 @@ static void ArcadeBlocks(float x,float y,int u,int kind){
 static bool ArcadeRoundButton(Rectangle r){return r.width<=60&&r.height>=26&&r.width/r.height<1.7f;}
 static void ArcadeButton(Rectangle r,Color color){
  Color accent=AppTheme.border;float alpha=color.a/255.f;
- Color face=ColorLerp(color,accent,.30f);face.a=color.a;
+ Color face=ColorLerp(color,accent,.085f);face.a=color.a;
  Color shade=ColorLerp(face,BLACK,.65f),shine=ColorLerp(face,WHITE,.42f);
  if(ArcadeRoundButton(r)){
   Vector2 center={r.x+r.width/2,r.y+r.height/2};float radius=fminf(r.width,r.height)/2-1;
   DrawCircleV((Vector2){center.x,center.y+2},radius,Fade(BLACK,.65f*alpha));
-  DrawCircleV(center,radius,Fade(ArcadeCyan(),alpha));DrawCircleV(center,radius-2,shade);DrawCircleV((Vector2){center.x,center.y-1},radius-4,face);
+  DrawCircleV(center,radius,Fade(ArcadeCyan(),alpha*.62f));DrawCircleV(center,radius-2,shade);DrawCircleV((Vector2){center.x,center.y-1},radius-4,face);
   DrawRing((Vector2){center.x,center.y-1},radius-6,radius-5,210,325,16,shine);
  }else{
   DrawRectangle(r.x+3,r.y+4,r.width-2,r.height-1,Fade(BLACK,.7f*alpha));

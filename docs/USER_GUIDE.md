@@ -218,6 +218,15 @@ toggles; multi-select fields retain independent selections.
 
 ## Search and navigation
 
+The active tab is underlined. Library cards show a landscape crop, up to two
+lines of title and the project type, source and available resolution. This crop
+only affects the gallery. Select a card for details. The inspector labels a
+Workshop thumbnail separately from a running native preview, including while
+the preview starts. A thumbnail alone cannot confirm scene compatibility.
+
+Hover over a library cover to reveal its actions. A gold star stays visible on
+favorites. Three white bars in the lower left mark the active wallpaper.
+
 Resolution filters are grouped by single, dual, ultrawide, triple and portrait
 layouts. A group matches any of its resolutions. Individual selections follow
 the selected AND/OR combination, as do other active criteria. Workshop name and
@@ -228,8 +237,8 @@ Workshop has the same page-size control. Page size is independent of filters.
 
 | Control | Action |
 | --- | --- |
-| White star | Add or remove a carousel favorite |
-| Trash | Confirm moving a project to the recoverable trash |
+| Star on a cover | Add or remove a carousel favorite |
+| Trash on a cover | Open the confirmation for moving a project to recoverable trash |
 | Previous / Next | Apply the previous or next favorite |
 | Mouse wheel / scrollbar | Scroll the current panel |
 | Ctrl + mouse wheel | Resize thumbnails |
@@ -290,8 +299,9 @@ iris origin. Close previews with X, Esc or an outside click.
 The first shortcut press opens the switcher on the selected output's active
 wallpaper; subsequent presses follow favorite order. An active nonfavorite is a
 temporary starting card and is skipped on later wraps without changing favorites.
-Confirming it leaves the desktop unchanged. A white dot identifies the active
-wallpaper. Grid supports hover selection and click confirmation. Other layouts
+Confirming it leaves the desktop unchanged. Three white bars mark the active
+wallpaper. An accent outline follows the selection. Grid supports hover
+selection and click confirmation. Other layouts
 allow click confirmation without moving their strips on hover.
 
 The shortcut is configured explicitly in the app. On Hyprland, activation checks

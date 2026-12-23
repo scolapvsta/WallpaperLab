@@ -12,6 +12,54 @@ The current version is **0.30.3-beta.1**. Earlier 1.x–2.x labels below identif
 historical development snapshots, not stable support guarantees. Current scope,
 known issues and release criteria are tracked in [beta status](../docs/STATUS.md).
 
+## Selector redesign — 2026-12-23 (development build based on 0.30.3-beta.1)
+
+- All 25 CTest cases passed, including catalog, lifecycle and the expanded
+  popup geometry sweep. In isolated Hyprland, a 137-item catalog loaded,
+  native scene and video previews started and the foreign process survived.
+  A read-only Workshop query completed with 197 results. No subscription,
+  download, boot or login authentication was exercised.
+- Checked all four themes at widths of 1000, 1440 and 1840 pixels with
+  animation and reduced motion. Eight additional 2077 header cases covered
+  optional navigation and custom typography from 1000 to 1900 pixels.
+  Translation checks covered 613 messages across 22 locales with no missing
+  glyphs. The text cache comparison found no pixel differences for 1100 labels.
+- The opt-in `tests/gallery_graphics.py` passed six isolated synthetic
+  catalogs from empty through 1000 items, including missing images, long
+  multilingual titles, right-to-left text, light colors and lightweight mode.
+  A local input harness exercised search filters, refresh, settings, palettes,
+  monitor and login editors, integrations, carousel previews and cancellation
+  of the trash dialog. A selector-only ASan/UBSan run reported no errors
+  during the 12-view smoke test. Leak detection was disabled.
+- Checked Grid, River, Vertical and Wave with stepping, rapid repeats,
+  wrapping and cancellation. The nested compositor tiled the popup, so
+  visual comparisons used native canvas captures. The color suite covered
+  20 switcher palettes and independent and transparent modes in 32 captures.
+  The transition shader checks passed 162 cases.
+- A local switch to the new runtime, back to the original, then to the new
+  runtime again retained the active wallpaper and configuration. The original
+  launcher and installation receipt matched their backups on rollback.
+  No autostart, shortcut or system login configuration was changed.
+
+### Selector resource sample
+
+Compared baseline `3aa7334` and the redesign in that order and then in reverse
+on the same system. The hidden, unfocused 1440 × 900 Graphite selector used
+normal MSAA, full opacity, 137 projects, 100 per page and 90/12 FPS active/idle
+limits. Each run warmed up for 2.5 seconds, then sampled ten approximately
+300 ms intervals at idle and ten with alternating wheel input every 60 ms.
+CPU comes from process ticks as a percentage of one core. Each cell gives
+the two run medians.
+
+| Workload | Previous CPU | New CPU | Previous RSS (MiB) | New RSS (MiB) |
+| --- | ---: | ---: | ---: | ---: |
+| Idle | 6.7%, 6.7% | 6.7%, 6.7% | 352.4, 351.7 | 361.8, 362.8 |
+| Scrolling | 21.6%, 21.6% | 16.6%, 16.6% | 346.3, 348.7 | 358.9, 360.1 |
+
+Idle resident memory rose by about 10 MiB. The layouts show different numbers
+of covers. These short selector samples exclude the renderer and do not
+measure GPU load, graphics memory or foreground performance.
+
 ## Late login panorama outputs — 2026-12-17 (0.30.3-beta.1)
 
 - Passed 25/25 CTest cases, including catalog, process lifecycle, login

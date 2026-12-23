@@ -25,6 +25,10 @@ static int DisplayEditor(int x,int y,int w){
         displayMapScale=fminf((chart.width-80)/fmaxf(1,maxX-minX),(chart.height-60)/fmaxf(1,maxY-minY));
         displayMapOrigin=(Vector2){chart.x+(chart.width-(maxX-minX)*displayMapScale)/2-minX*displayMapScale,chart.y+(chart.height-(maxY-minY)*displayMapScale)/2-minY*displayMapScale};
     }
+    // A dotted calibration field keeps the edges of overlapping displays visible.
+    for(int gy=chart.y+36;gy<chart.y+chart.height-6;gy+=16)
+        for(int gx=chart.x+12;gx<chart.x+chart.width-8;gx+=16)
+            DrawRectangle(gx,gy,2,2,Fade(muted,.2f));
     // Light guides make top/center/bottom relationships visible.
     for(int n=1;n<4;n++)DrawLine(chart.x+12,chart.y+n*chart.height/4,chart.x+chart.width-12,chart.y+n*chart.height/4,Fade(muted,0.12f));
     if(displayDragging>=0){
@@ -41,8 +45,10 @@ static int DisplayEditor(int x,int y,int w){
         if(i<32)displayCards[i]=r;
         bool hot=Hot(r,!applying)&&CheckCollisionPointRec(GetMousePosition(),chart);
         bool selected=displaySelected==i;
-        ThemePanel(r,0.06f,8,surface);
-        DrawRectangleRoundedLinesEx(r,0.06f,8,selected?2.5f:1.4f,selected?AppTheme.border:muted);
+        float radius=Corners(r,7);
+        DrawRectangleRounded(r,radius,10,selected||hot?controlHover:surface);
+        DrawRectangleRoundedLinesEx(r,radius,10,selected?2:1,selected?AppTheme.border:muted);
+        if(selected&&r.width>40)DrawRectangleRounded((Rectangle){r.x+r.width/2-14,r.y+r.height-7,28,3},1,6,AppTheme.border);
         if(r.width>50&&r.height>28){
             const char* title=TextFormat("%d · %s",i+1,lab_monitor_name(i));
             int size=r.width<130?12:15;

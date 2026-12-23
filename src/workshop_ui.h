@@ -116,23 +116,24 @@ static void WorkshopFilters(Rectangle area){
 static void WorkshopGrid(Rectangle area){
  Rectangle saved=inputClip;inputClip=area;bool busy=lab_ws_number(-1,"busy");
  const char* error=lab_ws_text(-1,"error");if(*error){TextLines(error,area.x+24,area.y+24,area.width-48,18,6,(Color){236,133,140,255});if(Button((Rectangle){area.x+24,area.y+184,170,36},lab_tr("Riprova"),false,!busy))WorkshopSearch(wsPage);inputClip=saved;return;}
- int count=lab_ws_count();if(!count){UiText(lab_tr(busy?"Ricerca su Steam...":"Nessun risultato. Prova altri filtri."),area.x+24,area.y+28,18,muted);inputClip=saved;return;}
+ int count=lab_ws_count();if(!count){EmptyGallery(area,lab_tr(busy?"Ricerca su Steam...":"Nessun risultato. Prova altri filtri."),UI_SEARCH);inputClip=saved;return;}
  float footer=54;Rectangle viewport={area.x,area.y,area.width,area.height-footer};
  if(Hot(viewport,true))wsScroll=fmaxf(0,wsScroll-ScrollInput(viewport)*64);
- LibraryGridLayout layout=library_grid_layout(area.width,246);int columns=layout.columns;float tile=layout.tile,gap=12,rowHeight=tile*.5625f+106;float total=ceilf(count/(float)columns)*rowHeight+24;
+ LibraryGridLayout layout=library_grid_layout(area.width,292);int columns=layout.columns;float tile=layout.tile,gap=22,rowHeight=tile*.5625f+106;float total=ceilf(count/(float)columns)*rowHeight+24;
  wsScroll=Clamp(wsScroll,0,fmaxf(0,total-viewport.height));wsScrollDraw=SmoothScroll(wsScrollDraw,wsScroll);BeginScissorMode(viewport.x,viewport.y,viewport.width,viewport.height);
  for(int i=0;i<count&&i<200;i++){
-  int col=i%columns,row=i/columns;Rectangle card={area.x+16+col*(tile+gap),area.y+14+row*rowHeight-wsScrollDraw,tile,rowHeight-gap};wsResultCards[i]=card;
+  int col=i%columns,row=i/columns;Rectangle card={area.x+20+col*(tile+gap),area.y+14+row*rowHeight-wsScrollDraw,tile,rowHeight-gap};wsResultCards[i]=card;
   if(card.y+card.height<viewport.y||card.y>viewport.y+viewport.height)continue;
   wsVisible[i]=GetTime();
-  bool hot=Hot(card,!busy);ThemePanel(card,.12f,10,i==wsSelected?controlHover:surface);Rectangle image={card.x+6,card.y+6,card.width-12,tile*.5625f-6};
-  if(wsTextures[i].id)Cover(wsTextures[i],image,false);else{ThemePanel(image,.1f,8,control);Icon(UI_LIBRARY,(Vector2){image.x+image.width/2,image.y+image.height/2},muted,false);}
-  TextLines(lab_ws_text(i,"title"),card.x+12,image.y+image.height+10,card.width-24,16,2,AppTheme.text);
-  char author[256];snprintf(author,sizeof(author),"%s",lab_ws_text(i,"author"));TextLines(author,card.x+12,card.y+card.height-22,card.width-75,12,1,muted);
+  bool hot=Hot(card,!busy);GalleryMat((Rectangle){card.x-6,card.y-6,card.width+12,card.height+12},i==wsSelected,hot);
+  Rectangle image={card.x,card.y,card.width,tile*.5625f};
+  Artwork(wsTextures[i],image,i==wsSelected);
+  TextLines(lab_ws_text(i,"title"),card.x+2,image.y+image.height+10,card.width-4,16,2,AppTheme.text);
+  char author[256];snprintf(author,sizeof(author),"%s",lab_ws_text(i,"author"));TextLines(author,card.x+2,card.y+card.height-22,card.width-75,12,1,muted);
   if(lab_ws_number(i,"installed"))Icon(UI_CHECK,(Vector2){card.x+card.width-20,card.y+card.height-16},AppTheme.border,true);
   Rectangle download={image.x+image.width-36,image.y+6,30,30};char state[32];snprintf(state,sizeof(state),"%s",lab_ws_download_text(i,"status"));bool downloading=!strcmp(state,"queued")||!strcmp(state,"downloading");
   bool downloaded=lab_ws_number(i,"installed");if(ActionGlyphButton(download,downloaded?UI_CHECK:UI_DOWNLOAD,!busy&&!downloading&&!downloaded,""))lab_ws_download(i);
-  if(i==wsSelected||hot)DrawRectangleRoundedLinesEx(card,.12f,10,i==wsSelected?2:1,i==wsSelected?AppTheme.border:muted);
+
   if(hot&&!CheckCollisionPointRec(GetMousePosition(),download)&&CheckCollisionPointRec(GetMousePosition(),viewport)&&IsMouseButtonPressed(MOUSE_BUTTON_LEFT)){wsSelected=i;wsDetailScroll=wsDetailDraw=0;isSearching=wsAuthorEditing=false;}
  }
  EndScissorMode();
@@ -141,7 +142,7 @@ static void WorkshopGrid(Rectangle area){
 static void WorkshopInspector(Rectangle area){
  if(wsSelected<0||wsSelected>=lab_ws_count()||area.width<120)return;int i=wsSelected;DrawRectangleRec(area,surface);DrawLine(area.x,area.y,area.x,area.y+area.height,lineColor);Rectangle saved=inputClip;Rectangle viewport={area.x+16,area.y+16,area.width-32,area.height-92};inputClip=viewport;
  if(Hot(viewport,true))wsDetailScroll=fmaxf(0,wsDetailScroll-ScrollInput(viewport)*48);wsDetailDraw=SmoothScroll(wsDetailDraw,wsDetailScroll);BeginScissorMode(viewport.x,viewport.y,viewport.width,viewport.height);
- int x=viewport.x,y=viewport.y-wsDetailDraw,w=viewport.width;Rectangle image={x,y,w,w*.5625f};if(wsTextures[i].id)Cover(wsTextures[i],image,false);else ThemePanel(image,.06f,8,control);y+=image.height+16;
+ int x=viewport.x,y=viewport.y-wsDetailDraw,w=viewport.width;Rectangle image={x,y,w,w*.5625f};if(wsTextures[i].id)Artwork(wsTextures[i],image,false);else ThemePanel(image,.06f,8,control);y+=image.height+16;
  y+=TextLines(lab_ws_text(i,"title"),x,y,w,23,4,AppTheme.text)+8;
  y+=TextLines(lab_ws_text(i,"author"),x,y,w,16,2,muted)+14;
  if(Button((Rectangle){x,y,w,32},lab_tr("Altri sfondi di questo autore"),false,true)){snprintf(wsAuthor,sizeof(wsAuthor),"%s",lab_ws_text(i,"owner"));searchBuffer[0]=0;searchBufferCount=0;WorkshopSearch(1);}y+=44;

@@ -10,7 +10,8 @@ static void CyberPanel(Rectangle r,Color color){
  float c=fminf(9,fminf(r.width,r.height)*.18f);Vector2 points[8]={{r.x+c,r.y},{r.x+r.width,r.y},{r.x+r.width,r.y+r.height-c},{r.x+r.width-c,r.y+r.height},{r.x,r.y+r.height},{r.x,r.y+c},{r.x+c,r.y},{r.x+r.width,r.y}};
  Vector2 center={r.x+r.width/2,r.y+r.height/2};for(int n=0;n<6;n++){int next=(n+1)%6;DrawTriangle(center,points[next],points[n],color);}
  if(r.width>26&&r.height>22){
-  for(int n=0;n<6;n++)CyberGlowLine(points[n],points[(n+1)%6],Fade(AppTheme.border,.55f));
+  for(int n=0;n<6;n++)
+   DrawLineEx(points[n],points[(n+1)%6],1,Fade(AppTheme.border,n==2||n==5?.68f:.2f));
   if(!lab_option("reduce_motion")&&r.width>90&&r.height>60&&fmodf(GetTime()+r.x*.0007f+r.y*.001f,3.5f)<.14f)DrawRectangle(r.x+r.width*.3f,r.y+r.height-2,r.width*.3f,1,Fade(CyberSecondary(),.8f));
 
   if(r.width>180&&r.height>200){for(int n=0;n<5;n++)DrawRectangle(r.x+r.width-8,r.y+24+n*9,3,4,Fade(AppTheme.border,n%2?.6f:.25f));}
@@ -65,6 +66,7 @@ static void CyberBackdrop(int w,int h){
   if(cyberCity.id)UnloadRenderTexture(cyberCity);cyberCity=LoadRenderTexture(w,h);BeginTextureMode(cyberCity);ClearBackground(AppTheme.bg);CyberCityArtwork(w,h);EndTextureMode();if(uiCanvasActive)rlEnableFramebuffer(uiCanvas.id);cyberCityPalette=themeId;cyberCityLight=light;cyberCityPreset=preset;
  }
  DrawTexturePro(cyberCity.texture,(Rectangle){0,0,w,-h},(Rectangle){0,0,w,h},(Vector2){0},0,Fade(WHITE,uiSurfaceAlpha));
+ DrawRectangle(0,0,w,h,Fade(AppTheme.bg,.34f*uiSurfaceAlpha));
  float t=lab_option("reduce_motion")?0:GetTime();
  for(int n=0;n<45;n++){float x=(n*137+83)%w,y=fmodf(n*83+t*(70+n%30),h);DrawLine(x,y,x-2,y+13,Fade(CyberSecondary(),.11f));}
  for(int y=0;y<h;y+=5)DrawRectangle(0,y,w,1,Fade(AppTheme.bg,.16f));

@@ -6,7 +6,17 @@ static ShapedText shapedCache[1024];static unsigned shapedClock,shapedRasterizat
 typedef struct {char* text;uint64_t hash;int revision,size,width;} TextMeasure;
 static TextMeasure textMeasures[8192];
 static uint64_t TextHash(const char* text,int size,const char* family){uint64_t h=1469598103934665603ull;for(const unsigned char* p=(const unsigned char*)text;*p;p++)h=(h^*p)*1099511628211ull;for(const unsigned char* p=(const unsigned char*)family;*p;p++)h=(h^*p)*1099511628211ull;return h^(uint64_t)size*7919u;}
-static PangoFontDescription* TextDescription(int size,const char* family){PangoFontDescription* font=pango_font_description_new();pango_font_description_set_family(font,family);pango_font_description_set_absolute_size(font,size*.92*PANGO_SCALE);pango_font_description_set_weight(font,lab_option("font_weight")==2?PANGO_WEIGHT_BOLD:lab_option("font_weight")==0?PANGO_WEIGHT_MEDIUM:PANGO_WEIGHT_SEMIBOLD);return font;}
+static PangoFontDescription* TextDescription(int size,const char* family){
+ PangoFontDescription* font=pango_font_description_new();
+ pango_font_description_set_family(font,family);
+ pango_font_description_set_absolute_size(font,size*.92*PANGO_SCALE);
+ int weight=lab_option("font_weight");
+ PangoWeight face=weight==2?PANGO_WEIGHT_BOLD:weight==0?PANGO_WEIGHT_MEDIUM:PANGO_WEIGHT_SEMIBOLD;
+ // Captions step down one weight, while preserving the chosen type scale.
+ if(size<=14)face=weight==2?PANGO_WEIGHT_SEMIBOLD:weight==0?PANGO_WEIGHT_NORMAL:PANGO_WEIGHT_MEDIUM;
+ pango_font_description_set_weight(font,face);
+ return font;
+}
 // Measurement never allocates a raylib image, texture or GL upload.
 static int MeasureShaped(const char* text,int size){
  const char* family=lab_font_family();uint64_t hash=TextHash(text,size,family);TextMeasure* c=&textMeasures[hash&8191];int revision=lab_font_revision();

@@ -7,8 +7,11 @@
 | 2077 | Dark | 11 | Oxanium | 4 |
 | Arcade | Dark | 4 | Silkscreen | 4 |
 
-**Themes** and **Color Palettes** are dropdowns. Each theme has its own palettes,
-background and suggested-font selection. Default mode follows its palette; the other themes retain their own mode. Fresh
+Open **Settings** and choose **Appearance** in the sidebar. The **Themes** and
+**Color Palettes** menus show color samples alongside the names. The landscape
+illustration in the sidebar reflects the current colors. Each theme has its own
+palettes, background and suggested font. Default mode follows its palette.
+The other themes retain their own mode. Fresh
 installations start with Default/Graphite. Existing Strawberry and 2077 palette
 IDs are preserved; superseded presets are outside the active catalog.
 

@@ -21,6 +21,7 @@ static int CaelestiaBody(int x,int y,int w){
     return y-start;
 }
 static void IntegrationsBody(Rectangle area){
+    float margin=fmaxf(12,(area.width-880)/2);area.x+=margin;area.width-=2*margin;
     ThemePanel(area,.025f,12,surface);Rectangle saved=inputClip;inputClip=area;
     if(!choiceWheel&&Hot(area,true))integrationScroll=fmaxf(0,integrationScroll-ScrollInput(area)*48);choiceWheel=false;
     integrationScrollDraw=SmoothScroll(integrationScrollDraw,integrationScroll);BeginScissorMode(area.x,area.y,area.width,area.height);
