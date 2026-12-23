@@ -8,9 +8,25 @@ outside Git under `local/` or isolated XDG directories.
 
 ## Current beta baseline
 
-The current version is **0.31.0-beta.1**. Earlier 1.x–2.x labels below identify
+The current version is **0.31.1-beta.1**. Earlier 1.x–2.x labels below identify
 historical development snapshots, not stable support guarantees. Current scope,
 known issues and release criteria are tracked in [beta status](../docs/STATUS.md).
+
+## Application menu icon — 2026-12-23 (0.31.1-beta.1)
+
+- Reproduced the name-only icon entry in the beta installer test before
+  applying the fix. All nine installer tests then passed, including a clean
+  install, migration from the old entry, updated SVG bytes and uninstall in
+  a custom data directory containing spaces. These contract tests stub
+  package checks and external processes.
+- Rebuilt the application and passed 25/25 CTest cases and all six synthetic
+  gallery cases. The source installer ran in an isolated home with local
+  dependency libraries. Its launcher reported 0.31.1-beta.1, the menu entry
+  passed `desktop-file-validate` and its absolute icon path resolved to a
+  byte-identical copy of the SVG master.
+- The absolute path workaround was previously checked in the running
+  Caelestia launcher on two displays at scale 1. Other desktop shells may
+  have different cache and refresh behavior.
 
 ## Gallery and icon release — 2026-12-23 (0.31.0-beta.1)
 

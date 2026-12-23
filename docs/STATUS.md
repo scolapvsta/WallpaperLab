@@ -1,9 +1,8 @@
 # Current beta status
 
-Version **0.31.0-beta.1** refreshes the library, carousel, Workshop, settings
-and editors. The launcher and native selector share a new landscape flask icon.
-The desktop upgrade preserves existing preferences and does not republish the
-[login panorama](LOGIN_SCREEN.md#display-startup).
+Version **0.31.1-beta.1** fixes the application menu icon on fresh installs
+and upgrades. The installer points the desktop entry directly to the installed
+flask SVG, including under a custom XDG data directory.
 See the [verification report](../tests/RESULTS.md) for measurements and limitations.
 
 ## Version mapping and release policy
@@ -26,7 +25,8 @@ See the [verification report](../tests/RESULTS.md) for measurements and limitati
 | 0.30.1-beta.1 | Bounded display recovery and per-output greeter diagnostics |
 | 0.30.2-beta.1 | Faster checks on active displays and coordinated greeter shutdown |
 | 0.30.3-beta.1 | Late monitor attachment and bounded display discovery for login panoramas |
-| **0.31.0-beta.1** | Redesigned gallery, navigation, switchers and application icon |
+| 0.31.0-beta.1 | Redesigned gallery, navigation, switchers and application icon |
+| **0.31.1-beta.1** | Use the installed SVG directly in application menus |
 
 The executable, build manifest, installer, full source archive and release tag
 use the same complete version. Subsequent releases use `0.x.y-beta.N` and GitHub's

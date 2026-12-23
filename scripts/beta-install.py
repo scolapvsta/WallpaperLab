@@ -99,7 +99,7 @@ def cef_locales():
  return {f'runtime/locales/{name}.pak' for name in selected}
 
 def install(z,m,args):
- home=P.home();data=P(os.environ.get('XDG_DATA_HOME',home/'.local/share')).resolve();base=data/'wallpaper-lab';launcher=home/'.local/bin/wallpaper-lab'
+ home=P.home();data=P(os.environ.get('XDG_DATA_HOME') or home/'.local/share').resolve();base=data/'wallpaper-lab';launcher=home/'.local/bin/wallpaper-lab'
  base.mkdir(parents=True,exist_ok=True)
  with (base/'installer.lock').open('a') as lock:
   try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
@@ -156,9 +156,21 @@ def install(z,m,args):
     for f in [desktop,icon]:
      if f.exists():shutil.copy2(f,backups/f.name)
     desktop_exec=str(launcher).replace('\\','\\\\').replace('"','\\"').replace('`','\\`').replace('$','\\$').replace('%','%%')
+    # Publish the SVG before launchers observe the new entry. An absolute
+    # path avoids stale theme lookups in long-running desktop shells.
+    desktop_icon=str(icon).replace('\\','\\\\').replace('\n','\\n').replace('\r','\\r')
     resources_written=True
-    atomic(desktop,'[Desktop Entry]\nType=Application\nName=Wallpaper Lab\nComment=Animated wallpapers and themed carousel\nExec="'+desktop_exec+'"\nIcon=wallpaper-lab\nTerminal=false\nCategories=Settings;DesktopSettings;\nStartupWMClass=wallpaper-lab\n')
     atomic(icon,z.read('wallpaper-lab.svg').decode())
+    atomic(desktop,f"""[Desktop Entry]
+Type=Application
+Name=Wallpaper Lab
+Comment=Animated wallpapers and themed carousel
+Exec="{desktop_exec}"
+Icon={desktop_icon}
+Terminal=false
+Categories=Settings;DesktopSettings;
+StartupWMClass=wallpaper-lab
+""")
     atomic(base/'installation.json',json.dumps({'version':m['release'],'runtime':str(runtime),'backup':str(backups)},indent=2)+'\n')
     # Stop only renderers whose PID, start time, executable and --render still match.
     if old_exe:

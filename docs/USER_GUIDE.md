@@ -1,6 +1,6 @@
 # Wallpaper Lab user guide
 
-This guide describes **0.31.0-beta.1**, a pre-1.0 testing release. See
+This guide describes **0.31.1-beta.1**, a pre-1.0 testing release. See
 [beta status and known issues](STATUS.md) for verified scope and current limits.
 
 For installation, updates, rollback and removal, see the [installation guide](BETA.md).

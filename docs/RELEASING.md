@@ -63,5 +63,8 @@ not simply changing a GitHub release checkbox.
 
 The icon master is `assets/wallpaper-lab.svg`. Run
 `python3 scripts/generate-icon.py` with librsvg installed to regenerate the PNG
-and embedded window icon. Wayland launchers use the desktop entry SVG; window
-icons are also set where the window system supports them.
+and embedded window icon. Both installers write the SVG before the
+menu entry. Keep the absolute SVG path in the entry’s `Icon` field so existing
+theme caches cannot substitute the previous icon. Check this field after a
+fresh install and an upgrade from a name-only entry. Window icons are also set
+where the window system supports them.

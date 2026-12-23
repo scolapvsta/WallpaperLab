@@ -33,6 +33,36 @@ class InstallerTest(unittest.TestCase):
   with tempfile.TemporaryDirectory()as d:
    file=pathlib.Path(d)/'launcher';mod.atomic(file,'first',0o755);mod.atomic(file,'second',0o755)
    self.assertEqual(file.read_text(),'second');self.assertEqual(file.stat().st_mode&0o777,0o755)
+ def test_menu_icon_on_install_upgrade_and_uninstall(self):
+  from argparse import Namespace
+  from subprocess import CompletedProcess
+  args=Namespace(uninstall=False,check=False,yes=True,skip_steam=True,no_launch=True)
+  with tempfile.TemporaryDirectory() as d:
+   home=pathlib.Path(d).resolve()
+   data=home/'custom data'
+   desktop=data/'applications/wallpaper-lab.desktop'
+   icon=data/'icons/hicolor/scalable/apps/wallpaper-lab.svg'
+   env={'XDG_DATA_HOME':str(data),'XDG_STATE_HOME':str(home/'state'),'XDG_CONFIG_HOME':str(home/'config')}
+   with patch.dict(mod.os.environ,env),patch.object(mod.P,'home',return_value=home), \
+        patch.object(mod,'prerequisite_check'),patch.object(mod,'validate_runtime'), \
+        patch.object(mod.subprocess,'run',return_value=CompletedProcess([],0,'{"alive":false}')):
+    for svg in (b'<svg id="first"/>',b'<svg id="updated"/>'):
+     files={'runtime/wallpaper-lab':b'fixture','arch-dependencies.json':b'{}','wallpaper-lab.svg':svg}
+     with archive(files) as z:
+      manifest=mod.verify(z)
+      mod.install(z,manifest,args)
+      lines=desktop.read_text().splitlines()
+      self.assertEqual([s for s in lines if s.startswith('Icon=')],['Icon='+str(icon)])
+      self.assertIn('StartupWMClass=wallpaper-lab',lines)
+      self.assertEqual(icon.read_bytes(),svg)
+      if svg==b'<svg id="first"/>':
+       # Simulate the legacy menu entry that used an icon theme lookup.
+       desktop.write_text(desktop.read_text().replace(str(icon),'wallpaper-lab'))
+      else:
+       args.uninstall=True
+       mod.install(z,manifest,args)
+    self.assertFalse(desktop.exists())
+    self.assertFalse(icon.exists())
  def test_failed_upgrade_preserves_previous_renderer_and_launcher(self):
   from argparse import Namespace
   with tempfile.TemporaryDirectory()as d:

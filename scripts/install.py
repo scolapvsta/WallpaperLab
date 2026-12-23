@@ -69,15 +69,19 @@ cd "$runtime_dir" || exit 1
 exec "$runtime_dir/wallpaper-lab" "$@"
 ''')
 launcher.chmod(0o755)
-icons=home/'.local/share/icons/hicolor/scalable/apps';icons.mkdir(parents=True,exist_ok=True)
-shutil.copy2(root/'assets/wallpaper-lab.svg',icons/'wallpaper-lab.svg')
-applications=home/'.local/share/applications';applications.mkdir(parents=True,exist_ok=True)
+data=Path(os.environ.get('XDG_DATA_HOME') or home/'.local/share').resolve()
+icon=data/'icons/hicolor/scalable/apps/wallpaper-lab.svg'
+icon.parent.mkdir(parents=True,exist_ok=True)
+shutil.copy2(root/'assets/wallpaper-lab.svg',icon)
+desktop_icon=str(icon).replace('\\','\\\\').replace('\n','\\n').replace('\r','\\r')
+applications=data/'applications'
+applications.mkdir(parents=True,exist_ok=True)
 (applications/'wallpaper-lab.desktop').write_text(f'''[Desktop Entry]
 Type=Application
 Name=Wallpaper Lab
 Comment=Animated wallpaper library and Steam Workshop scenes
 Exec="{launcher}"
-Icon=wallpaper-lab
+Icon={desktop_icon}
 Terminal=false
 Categories=Settings;DesktopSettings;
 StartupWMClass=wallpaper-lab
