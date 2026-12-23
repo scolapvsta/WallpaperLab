@@ -11,4 +11,4 @@ data = (root/'assets/wallpaper-lab.png').read_bytes()
     'static Texture2D appIconTexture;\nstatic void SetAppIcon(void) {\n    static const unsigned char png[] = {\n'
     + ''.join('        '+','.join(str(x) for x in data[i:i+24])+',\n' for i in range(0,len(data),24))
     + '    };\n    Image icon = LoadImageFromMemory(".png", png, sizeof(png));\n'
-    '    if (icon.data) { SetWindowIcon(icon); appIconTexture = LoadTextureFromImage(icon); SetTextureFilter(appIconTexture, TEXTURE_FILTER_BILINEAR); UnloadImage(icon); }\n}\n#endif\n')
+    '    if (icon.data) { SetWindowIcon(icon); appIconTexture = LoadTextureFromImage(icon); GenTextureMipmaps(&appIconTexture); SetTextureFilter(appIconTexture, TEXTURE_FILTER_TRILINEAR); UnloadImage(icon); }\n}\n#endif\n')

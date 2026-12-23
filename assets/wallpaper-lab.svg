@@ -1,7 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 64 64">
   <title>Wallpaper Lab</title>
-  <rect x="2" y="2" width="60" height="60" rx="14" fill="#101820"/>
-  <rect x="12" y="15" width="40" height="34" rx="5" fill="#f5fbff"/>
-  <path d="M16 43 27 29 36 39 42 32 48 40v5H16z" fill="#087f8c"/>
-  <circle cx="42" cy="25" r="4" fill="#087f8c"/>
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="#17172f"/>
+  <path fill="#d0bdff" d="M24 10h16a2.5 2.5 0 0 1 0 5v8l14 22H10l14-22v-8a2.5 2.5 0 0 1 0-5Z"/>
+  <path fill="#17172f" d="M29 15h6v9.5L49 47H15l14-22.5Z"/>
+  <circle cx="32" cy="31" r="4" fill="#ffca70"/>
+  <path fill="#9881ff" d="m22 50 14-13a3.5 3.5 0 0 1 4.5-.3L54 45a6.5 6.5 0 0 1-5.5 10H22Z"/>
+  <path fill="#6de6cf" d="m10 45 12-6a4 4 0 0 1 4 0l22.5 16h-33A6.5 6.5 0 0 1 10 45Z"/>
 </svg>

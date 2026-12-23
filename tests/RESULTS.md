@@ -8,9 +8,26 @@ outside Git under `local/` or isolated XDG directories.
 
 ## Current beta baseline
 
-The current version is **0.30.3-beta.1**. Earlier 1.x–2.x labels below identify
+The current version is **0.31.0-beta.1**. Earlier 1.x–2.x labels below identify
 historical development snapshots, not stable support guarantees. Current scope,
 known issues and release criteria are tracked in [beta status](../docs/STATUS.md).
+
+## Gallery and icon release — 2026-12-23 (0.31.0-beta.1)
+
+- Rebuilt the selector and passed all 25 CTest cases, including release
+  identity, installer rollback, catalog, GIF and process ownership checks.
+  The six opt-in synthetic gallery cases passed again.
+- Rendered the landscape flask SVG at 16, 24, 32, 48, 64, 128 and 256 px.
+  Inspected the embedded icon in Default and 2077 using native captures.
+  Strawberry and Arcade retain their themed characters. Wayland uses the
+  desktop entry for the launcher icon and can ignore the window icon request.
+- Passed eight header geometry cases from 1000 to 1900 px under nested
+  Hyprland. The nested output clipped wider windows, so the geometry results
+  and the in-app screenshots are separate checks. An isolated 138-item
+  catalog opened native scene and video previews and preserved a foreign PID.
+- Build-host tests use local shared libraries for missing Arch dependencies.
+  The public installer still requires the declared system packages. No boot,
+  authentication or new compositor support is claimed.
 
 ## Selector redesign — 2026-12-23 (development build based on 0.30.3-beta.1)
 

@@ -34,19 +34,14 @@ static void Masthead(int sw){
     }else if(PixelTheme()){
         ArcadePac(44,39,2,false,lab_option("reduce_motion")?0:GetTime());
         ArcadeStar(64,25,1,AppTheme.border);
-    }else if(CyberTheme()){
-        DrawRectangle(25,21,3,39,AppTheme.border);
-        ShapedText* brand=ShapeFamily("WALLPAPER LAB",22,lab_option("general_font_enabled")?lab_font_family():"Oxanium");
-        DrawTexture(brand->texture,39,17,AppTheme.text);
-        UiText("DESKTOP // CONTROL DECK",39,46,10,CyberSecondary());
     }else{
-        // A two-print version of the landscape on the launcher icon.
-        DrawRectangleRounded((Rectangle){24,26,32,24},.32f,10,Fade(AppTheme.border,.45f));
-        DrawRectangleRounded((Rectangle){28,30,34,25},.32f,10,surface);
-        DrawRectangleRounded((Rectangle){30,32,32,23},.32f,10,AppTheme.border);
-        DrawCircle(53,38,2.6f,AccentInk());
-        DrawTriangle((Vector2){34,51},(Vector2){50,51},(Vector2){42,40},AccentInk());
-        DrawTriangle((Vector2){44,51},(Vector2){58,51},(Vector2){51,44},AccentInk());
+        DrawTexturePro(appIconTexture,(Rectangle){0,0,appIconTexture.width,appIconTexture.height},
+                       (Rectangle){18,15,46,46},(Vector2){0},0,WHITE);
+        if(CyberTheme()){
+            ShapedText* brand=ShapeFamily("WALLPAPER LAB",22,lab_option("general_font_enabled")?lab_font_family():"Oxanium");
+            DrawTexture(brand->texture,74,17,AppTheme.text);
+            UiText("DESKTOP // CONTROL DECK",74,46,10,CyberSecondary());
+        }
     }
     if(!CyberTheme())UiText("Wallpaper Lab",74,StrawberryTheme()?17:25,23,AppTheme.text);
     if(StrawberryTheme())UiText("strawberry core",75,46,12,AppTheme.border);
