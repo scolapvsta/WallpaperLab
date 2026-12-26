@@ -206,6 +206,10 @@ one saves it independently of the theme, density and carousel layout.
 | Cinema | Compare a large featured image with the covers below it. Short windows prioritize the grid. |
 | Studio | Select from a compact list beside the preview. Narrow windows keep the list and actions. |
 
+Gallery, Cinema and Studio keep the selected card in view when changing
+layouts. In narrow windows, the star beside the Library title filters favorites.
+The stars on individual covers edit carousel membership.
+
 In Gallery, Cinema and Studio, click or use left/right to select. Use **Apply**
 or Enter to start the candidate. A right click opens the inspector without
 applying it. The star changes favorites. Use the monitor button for layout and

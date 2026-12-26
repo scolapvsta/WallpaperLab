@@ -81,6 +81,11 @@ static void ChangeFavorite(int i,int direction){
            lab_favorite(i)?lab_tr("Aggiunto al carousel"):lab_tr("Rimosso dal carousel"),UNDO_CAROUSEL,false);
 }
 static void ToggleStar(int i){ChangeFavorite(i,0);}
+static void ResetLibraryView(void){
+    g_scroll.y=g_smoothScrollY=0;
+    detailOpen=favoritesOnly=false;
+    libraryReveal=lab_option("library_view")?selected_index:-1;
+}
 static bool SelectLibraryView(int view){
     int previous=lab_option("library_view");
     if(previous==view)return false;
@@ -88,6 +93,7 @@ static bool SelectLibraryView(int view){
         Notify(lab_error(),UNDO_NONE,true);
         return false;
     }
+    ResetLibraryView();
     feedback.previous=previous;
     feedback.current=view;
     Notify(lab_tr("Vista libreria aggiornata"),UNDO_VIEW,false);
@@ -109,7 +115,7 @@ static void UndoFeedback(void){
         Notify(lab_error(),UNDO_NONE,true);
         return;
     }
-    if(view){g_scroll.y=g_smoothScrollY=0;detailOpen=favoritesOnly=false;}
+    if(view)ResetLibraryView();
     libraryDirty=true;
     Notify(lab_tr("Modifica annullata"),UNDO_NONE,false);
 }

@@ -272,6 +272,8 @@ static void Cover(Texture2D t,Rectangle r,bool contain){
     }
 }
 static bool favoritesOnly=false;
+static int libraryReveal=-1;
+static Rectangle headerFavorites;
 #include "ui_feedback.h"
 #include "gallery_ui.h"
 static Rectangle shortcutSuper;
@@ -623,17 +625,21 @@ static void Header(int sw,int top){
         }
         Rectangle display={right-44,94,44,46},refresh={right-96,94,44,46},filter={right-148,94,44,46};
         float searchEnd=filter.x-12;
-        float start=fmaxf(68+UiMeasure(title,heading),searchEnd-510);
-        Rectangle search={start,94,searchEnd-start,46};
+        float left=44+UiMeasure(title,heading);
+        float start=fmaxf(left+24,searchEnd-510);
+        headerFavorites=(Rectangle){0};
         if(LibraryView()!=CLASSIC){
-            float left=44+UiMeasure(title,heading),space=start-left-12;
+            // Reserve a compact star before growing the search field. The
+            // filter must remain reachable even when it hides every result.
+            start=fmaxf(start,left+54);
+            float space=start-left-12;
             const char* label=lab_tr("Preferiti");
-            if(space>=42){
-                Rectangle only={left,97,fminf(space,CompactGlyphWidth(label)),40};
-                if(GlyphButton(only,UI_STAR,favoritesOnly,true,space>=CompactGlyphWidth(label)?label:""))favoritesOnly=!favoritesOnly;
-                UiHint(only,Hot(only,true),lab_tr(favoritesOnly?"Mostra tutti gli sfondi":"Mostra solo i preferiti"));
-            }
+            float full=CompactGlyphWidth(label);
+            headerFavorites=(Rectangle){left,97,space>=full?full:42,40};
+            if(GlyphButton(headerFavorites,UI_STAR,favoritesOnly,true,space>=full?label:""))favoritesOnly=!favoritesOnly;
+            UiHint(headerFavorites,Hot(headerFavorites,true),lab_tr(favoritesOnly?"Mostra tutti gli sfondi":"Mostra solo i preferiti"));
         }
+        Rectangle search={start,94,searchEnd-start,46};
         SearchBar(search);
         headerFilter=filter;headerRefresh=refresh;headerDisplay=display;
         if(GlyphButton(filter,UI_FILTER,filtersOpen,!scanning,"")){filtersOpen=!filtersOpen;g_scroll.y=g_smoothScrollY=0;}
@@ -869,8 +875,8 @@ static void CustomizationGeometry(FILE* f){
     fprintf(f,",\"tags\":");GeometryCenters(f,wsTagRows,wsTagCount);
     fprintf(f,"},\"choice_open\":%d,\"choice_scroll\":%d,\"choices\":{",choiceOpen,choiceScroll);bool choiceComma=false;
     for(int n=0;n<CHOICE_COUNT;n++)if(choiceControls[n].width>0){fprintf(f,"%s\"%d\":{\"control\":[%.1f,%.1f],\"options\":",choiceComma?",":"",n,choiceControls[n].x+choiceControls[n].width/2,choiceControls[n].y+choiceControls[n].height/2);GeometryCenters(f,choiceRows[n],choiceCounts[n]);fprintf(f,",\"kind\":\"%s\",\"value\":%d}",choiceToggle[n]?"toggle":"dropdown",choiceToggleValue[n]);choiceComma=true;}
-    fprintf(f,"},\"header\":{");Rectangle rects[]={headerFilter,headerMoon,headerRefresh,headerDisplay,headerSettings,headerLibrary,headerCarousel,headerWorkshop,headerImport,headerIntegrations};const char* names[]={"filter","moon","refresh","display","settings","library","carousel","workshop","import","integrations"};
-    for(int i=0;i<10;i++)fprintf(f,"%s\"%s\":[%.1f,%.1f]",i?",":"",names[i],rects[i].x+rects[i].width/2,rects[i].y+rects[i].height/2);
+    fprintf(f,"},\"header\":{");Rectangle rects[]={headerFilter,headerMoon,headerRefresh,headerDisplay,headerSettings,headerLibrary,headerCarousel,headerWorkshop,headerImport,headerIntegrations,headerFavorites};const char* names[]={"filter","moon","refresh","display","settings","library","carousel","workshop","import","integrations","favorites"};
+    for(int i=0;i<11;i++)fprintf(f,"%s\"%s\":[%.1f,%.1f]",i?",":"",names[i],rects[i].x+rects[i].width/2,rects[i].y+rects[i].height/2);
     fprintf(f,"},\"feedback\":{\"visible\":%d,\"undo\":%d,\"error\":%d,\"button\":[%.1f,%.1f],\"hint\":%d,\"motion\":%d},",FeedbackAvailable(),FeedbackAvailable()?feedback.undo:0,feedback.error,feedback.action.x+feedback.action.width/2,feedback.action.y+feedback.action.height/2,hint.visible,UiMotionActive());
     fprintf(f,"\"shortcut_super\":[%.1f,%.1f],",shortcutSuper.x+shortcutSuper.width/2,shortcutSuper.y+18);
     fprintf(f,"\"shortcut\":[%.1f,%.1f],\"settings_tabs\":",shortcutControl.x+shortcutControl.width/2,shortcutControl.y+shortcutControl.height/2);GeometryCenters(f,settingsTabs,9);fprintf(f,",\"integration_tabs\":");GeometryCenters(f,integrationTabs,2);

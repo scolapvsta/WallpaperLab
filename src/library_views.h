@@ -3,7 +3,6 @@
 // changes the candidate, independently of the renderer on the chosen output.
 enum LibraryView { CLASSIC, GALLERY, CINEMA, STUDIO };
 static Rectangle libraryViewButtons[4],libraryApply,libraryHero;
-static int libraryReveal=-1;
 static int LibraryView(void){return page==0?lab_option("library_view"):CLASSIC;}
 
 static void ChooseLibraryView(int x,int* y,int w){
@@ -14,9 +13,7 @@ static void ChooseLibraryView(int x,int* y,int w){
         Rectangle box={x+view*(width+8),*y,width,78};
         libraryViewButtons[view]=box;
         bool active=lab_option("library_view")==view;
-        if(Button(box,"",false,!applying)&&SelectLibraryView(view)){
-            g_scroll.y=g_smoothScrollY=0;detailOpen=false;favoritesOnly=false;
-        }
+        if(Button(box,"",false,!applying))SelectLibraryView(view);
         if(active)DrawRectangleRoundedLinesEx(box,Corners(box,9),8,2,AppTheme.border);
         float left=box.x+box.width/2-29,top=box.y+10;
         Color ink=active?AppTheme.border:muted;

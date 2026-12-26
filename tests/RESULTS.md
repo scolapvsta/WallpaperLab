@@ -38,6 +38,20 @@ python3 tests/library_input.py --app build/wallpaper-lab --output local/input --
 python3 tests/gallery_graphics.py --app build/wallpaper-lab --output local/gallery --matrix
 ```
 
+The packaged candidate at `4730294` passed the seven offline installer checks,
+both checksums and the archive audit (12,470 safe entries, 186 matching patch
+inputs). In private Sway sessions the recorder handled physical key codes from
+a virtual keyboard and a modifier-only Super event. All four carousel layouts
+kept the old video until release. A corrupt file left the renderer running.
+Disabling and re-enabling a virtual output restored moving frames. Web
+resource checks passed with both default and opt-in policy settings.
+
+At 1000 × 720, this candidate hid the favorites filter and left the selected
+tenth item off screen after switching from Studio to Gallery. The follow-up
+reserves a compact star and reveals the selected row when changing views.
+The input test checks the selected card bounds and filters ten items down to
+one and back to ten before testing hover.
+
 ## Library, renderer and open-source readiness — 2026-12-26
 
 Tested on Arch x86_64 with an NVIDIA GPU under Wayland. Tests used isolated
