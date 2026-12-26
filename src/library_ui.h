@@ -886,7 +886,18 @@ static void CommitLibraryScan(pthread_t* loaders){
 int selector_main(int argc,char**argv){
     LoadDefaultConfig();ParseConfigFile();g_base_thumb_size=420;g_max_threads=4;g_max_fps=90;
     SetTraceLogLevel(LOG_WARNING);LoadWallpapers(NULL);
-    SetConfigFlags(FLAG_WINDOW_RESIZABLE|((lab_option("window_transparency")||lab_option("simple_ui"))?0:FLAG_MSAA_4X_HINT)|FLAG_WINDOW_TRANSPARENT|(getenv("WALLPAPER_LAB_UI_HIDDEN")?FLAG_WINDOW_HIDDEN:0));InitWindow(1440,900,"Wallpaper Lab");SetAppIcon();SetWindowMinSize(1000,720);SetExitKey(KEY_NULL);SetTargetFPS(g_max_fps);
+    SetConfigFlags(FLAG_WINDOW_RESIZABLE|((lab_option("window_transparency")||lab_option("simple_ui"))?0:FLAG_MSAA_4X_HINT)|FLAG_WINDOW_TRANSPARENT|(getenv("WALLPAPER_LAB_UI_HIDDEN")?FLAG_WINDOW_HIDDEN:0));InitWindow(1440,900,"Wallpaper Lab");
+    // Window managers do not always constrain the initial client to the display.
+    // Leave room for decorations and preserve smaller compositor-assigned sizes.
+    if(!getenv("WALLPAPER_LAB_UI_HIDDEN")&&GetMonitorCount()>0){
+        int monitor=GetCurrentMonitor();
+        int width=GetMonitorWidth(monitor),height=GetMonitorHeight(monitor);
+        int w=GetScreenWidth(),h=GetScreenHeight();
+        if(width>0&&height>0&&(w>width-32||h>height-64)){
+            SetWindowSize(fminf(w,fmaxf(1000,width-32)),fminf(h,fmaxf(720,height-64)));
+        }
+    }
+    SetAppIcon();SetWindowMinSize(1000,720);SetExitKey(KEY_NULL);SetTargetFPS(g_max_fps);
     InitBackdrop();InitIconAtlas();
     selected_index=lab_current();detailOpen=false;
     if(argc>1&&!strcmp(argv[1],"--display-settings")){settingsOpen=true;settingsTab=0;}

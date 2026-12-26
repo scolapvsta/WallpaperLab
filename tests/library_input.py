@@ -87,6 +87,11 @@ else: print('[]')
         wait_for(lambda: read()['view_buttons'][1][0]>0)
         window=event('search','--pid',proc.pid,'--name','Wallpaper Lab').splitlines()[-1]
         event('windowfocus','--sync',window)
+        desktop=list(map(int,event('getdisplaygeometry').split()))
+        frame=dict(line.split('=',1) for line in event('getwindowgeometry','--shell',window).splitlines())
+        assert int(frame['X'])+int(frame['WIDTH'])<=desktop[0],(frame,desktop)
+        assert int(frame['Y'])+int(frame['HEIGHT'])<=desktop[1],(frame,desktop)
+        print('PASS initial window fits',desktop,flush=True)
         for view in (1,2,3):
             click(read()['view_buttons'][view])
             wait_for(lambda: read()['library_view']==view)
@@ -154,6 +159,6 @@ if __name__=='__main__':
     # Let Xvfb reserve its own display atomically when the wrapper supports it.
     help_text=subprocess.check_output(['xvfb-run','--help'],text=True,stderr=subprocess.STDOUT)
     display='--auto-display' if '--auto-display' in help_text else '-a'
-    subprocess.run(['xvfb-run',display,'-s','-screen 0 1600x1000x24',sys.executable,'-B','-c',
+    subprocess.run(['xvfb-run',display,'-s','-screen 0 1280x800x24',sys.executable,'-B','-c',
                     'import sys;from pathlib import Path;from library_input import check;check(*map(Path,sys.argv[1:]))',
                     args.app.resolve(),root],cwd=Path(__file__).parent,env=env,check=True)

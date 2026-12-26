@@ -55,6 +55,15 @@ to avoid concurrent server collisions. Four simultaneous local runs with
 one CPU and one software rasterizer thread each passed all views and chords.
 The application code did not change for this test adjustment.
 
+The follow-up job at `5eaa607` exposed the underlying failure. The selector
+expected a Settings click at x = 1336 but the reported pointer stopped at
+x = 1279. A 1280 × 800 Xvfb display reproduced those exact coordinates with
+the old 1440 × 900 default window. The selector now fits the initial window to
+the monitor while respecting its 1000 × 720 minimum. Full local input runs
+passed at 1280 × 720, 1280 × 800, 1366 × 768 and 1600 × 1000, including an
+explicit assertion that the initial window fits. The CI fixture requests
+1280 × 800 to retain coverage of this regression.
+
 Repeat both packaging commands and the archive audit on the final release
 commit as described in [the release checklist](RELEASING.md). Full hosted checks,
 real compositor handoff and a clean pacman installation require
