@@ -201,6 +201,19 @@ else: print('[]')
         click(favorites)
         wait_for(lambda: read('ui')['results']==10 and fully_visible(0))
         print('PASS small-window favorites and selection reveal across views',flush=True)
+        click(read()['header']['filter'])
+        wait_for(lambda: read()['filter_width']>0 and '51' in read()['choices'])
+        panel=read()
+        for field in ('58','51','52'):
+            center,y=panel['choices'][field]['control']
+            assert abs(center-panel['filter_width']/2)<1 and 164<y<678
+        click(panel['choices']['51']['control'])
+        wait_for(lambda: read()['choice_open']==51)
+        event('key','Escape')
+        wait_for(lambda: read()['choice_open']<0)
+        click(read()['header']['filter'])
+        wait_for(lambda: not read()['filter_width'])
+        print('PASS stacked filter labels and dropdown at minimum window size',flush=True)
         if pixels:
             def move(px,py):
                 event('mousemove','--window',window,px,py)

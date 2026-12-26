@@ -265,6 +265,10 @@ must be restored from the system trash.
 page fades. The selected state, focus ring, messages and actions remain visible.
 Lightweight mode also reduces motion.
 
+Narrow filter panels place labels above the menus. Widen the panel by dragging
+its right edge or scroll to the remaining filters. Hover or focus a shortened
+dropdown value to see its full text.
+
 Resolution filters are grouped by single, dual, ultrawide, triple and portrait
 layouts. A group matches any of its resolutions. Individual selections follow
 the selected AND/OR combination, as do other active criteria. Workshop name and

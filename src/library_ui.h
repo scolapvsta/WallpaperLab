@@ -534,9 +534,9 @@ static void FiltersPanel(Rectangle area){
  if(Button((Rectangle){x,y,w,32},lab_tr("Azzera filtri"),false,true)){favoritesOnly=false;filterType=filterAudio=filterSource=0;memset(selectedResolutions,0,sizeof(selectedResolutions));memset(wholeResGroups,0,sizeof(wholeResGroups));}y+=44;
  if(page==0)favoritesOnly=BoolChoice(134,x,&y,w,lab_tr("Preferiti"),favoritesOnly);
  const char* logic[]={lab_tr("Tutti i criteri (AND)"),lab_tr("Almeno un criterio (OR)")};int at=lab_option("filter_any"),next=Choice(54,x,&y,w,"AND / OR",logic,2,at);if(next!=at)lab_set_option("filter_any",next);
- const char* sources[]={lab_tr("Tutti"),"Steam",lab_tr("Locale")};filterSource=Choice(58,x,&y,w,lab_tr("Origine"),sources,3,filterSource);
- const char* types[]={lab_tr("Tutti"),lab_tr("Scene"),lab_tr("Video"),lab_tr("Web"),lab_tr("Preset"),lab_tr("Immagine")};filterType=Choice(51,x,&y,w,lab_tr("Tipo di sfondo"),types,6,filterType);
- const char* audio[]={lab_tr("Tutti"),lab_tr("Reattivi"),lab_tr("Non reattivi"),lab_tr("Da verificare")};filterAudio=Choice(52,x,&y,w,lab_tr("Audio"),audio,4,filterAudio);y+=14;
+ const char* sources[]={lab_tr("Tutti"),"Steam",lab_tr("Locale")};filterSource=Choice(58,x,&y,w,FilterLabel(x,&y,w,lab_tr("Origine")),sources,3,filterSource);
+ const char* types[]={lab_tr("Tutti"),lab_tr("Scene"),lab_tr("Video"),lab_tr("Web"),lab_tr("Preset"),lab_tr("Immagine")};filterType=Choice(51,x,&y,w,FilterLabel(x,&y,w,lab_tr("Tipo di sfondo")),types,6,filterType);
+ const char* audio[]={lab_tr("Tutti"),lab_tr("Reattivi"),lab_tr("Non reattivi"),lab_tr("Da verificare")};filterAudio=Choice(52,x,&y,w,FilterLabel(x,&y,w,lab_tr("Audio")),audio,4,filterAudio);y+=14;
  UiText(lab_tr("Risoluzioni"),x,y,18,AppTheme.text);y+=30;
  const char* labels[64];int codes[64],groups[64],count=0;bool selected[64];for(int n=0;n<lab_resolution_count();n++){int code=lab_resolution_code(n);if(code>0&&code<64){codes[count]=code;groups[count]=lab_resolution_group(n);labels[count]=lab_resolution_label(n);selected[count]=selectedResolutions[code];count++;}}
  ResolutionPicker(x,&y,w,labels,groups,selected,count,wholeResGroups);for(int n=0;n<count;n++)selectedResolutions[codes[n]]=selected[n];float total=y+filterScrollDraw-area.y+20;filterScroll=Clamp(filterScroll,0,fmaxf(0,total-area.height));EndScissorMode();inputClip=old;
@@ -806,6 +806,7 @@ static void StatusBar(int sw,int sh){
     if(!settingsOpen&&DrawFeedback((Rectangle){14,sh-39,sw-28,36}))return;
     const char* message;
     if(lab_files_busy())message=lab_tr("Selezione o importazione file in corso...");
+    else if(page==3&&lab_ws_number(-1,"busy"))message=lab_tr("Ricerca su Steam...");
     else if(scanning)message=lab_tr("Sto aggiornando la libreria…");
     else if(applying)message=lab_tr("Sto applicando lo sfondo…");
     else if(hasError)message=error;

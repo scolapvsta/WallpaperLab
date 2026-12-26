@@ -100,6 +100,8 @@ static bool ChoiceField(int id,Rectangle box,const char* label,bool enabled){
  ThemePanel(box,.2f,10,enabled?face:Fade(face,.52f));
  DrawButtonResponse(state,open);
  int leading=ChoiceSample(id,label,box);
+ if(enabled&&(hot||ControlFocused(box))&&UiMeasure(label,15)>box.width-leading-26)
+  UiHint(box,hot,label);
  ControlCaption(box,label,leading,26,enabled?AppTheme.text:muted);
  Chevron((Vector2){box.x+box.width-15,box.y+box.height/2},open,open?AppTheme.border:muted);
  if(hot)SetMouseCursor(MOUSE_CURSOR_POINTING_HAND);
@@ -123,6 +125,12 @@ static int ChoiceWithSummary(int id,int x,int* py,int w,const char* label,const 
 }
 static int Choice(int id,int x,int* py,int w,const char* label,const char** options,int count,int selected){
  return ChoiceWithSummary(id,x,py,w,label,options,count,selected,NULL);
+}
+// Keep narrow sidebar labels whole and give their values the full row.
+static const char* FilterLabel(int x,int* y,int w,const char* label){
+ if(w>=340&&UiMeasure(label,14)<=w-fminf(292,w*.60f)-8)return label;
+ *y+=TextLines(label,x,*y,w,14,3,AppTheme.text)+4;
+ return "";
 }
 static void MultiChoice(int id,int x,int* y,int w,const char* label,const char** options,int count,bool* selected){
  // Multi-select pairs are independent flags, not a single exclusive switch.

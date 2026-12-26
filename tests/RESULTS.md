@@ -52,6 +52,16 @@ reserves a compact star and reveals the selected row when changing views.
 The input test checks the selected card bounds and filters ten items down to
 one and back to ten before testing hover.
 
+The installed `2fd7c1e` build passed the compact favorites and selection tests.
+At 1000 × 720, a separate run in all 22 locales exercised view selection,
+Undo, the empty favorites state and restoring the full library. A mock Steam
+initialization failure was localized in all 22 languages and refreshed after
+a language switch. A four-second delay exposed a split Italian filter label
+and truncated sort value at the default panel width. After stacking narrow
+filter fields, the full label and sort value were visible. Navigation remained
+available during the delay. Opening and closing the library filter dropdown
+passed at minimum window size, as did both 32-test suites.
+
 ## Library, renderer and open-source readiness — 2026-12-26
 
 Tested on Arch x86_64 with an NVIDIA GPU under Wayland. Tests used isolated
