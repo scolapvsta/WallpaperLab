@@ -68,18 +68,25 @@ else: print('[]')
             except (FileNotFoundError, json.JSONDecodeError):
                 pass
             time.sleep(.04)
-        raise AssertionError((root,read('ui'),read()['library_view']))
+        geometry=read()
+        raise AssertionError((root,read('ui'),geometry['library_view'],geometry['mouse'],
+                              geometry['header']['settings'],read('ui.style')))
 
     def event(*args):
         return subprocess.check_output(['xdotool',*map(str,args)], text=True, timeout=5).strip()
 
     def click(point,button=1):
-        event('mousemove','--window',window,*map(round,point),'click',button)
+        # Wait for the selector to observe the new position. Keep the actual
+        # press/release together, even on a slow software-rendered display.
+        target=list(map(round,point))
+        event('mousemove','--window',window,*target)
+        wait_for(lambda: read()['mouse']==target)
+        event('click',button)
 
     with child([app,'--appearance-settings'],env,root/'selector.log') as proc:
         wait_for(lambda: read()['view_buttons'][1][0]>0)
         window=event('search','--pid',proc.pid,'--name','Wallpaper Lab').splitlines()[-1]
-        event('windowfocus',window)
+        event('windowfocus','--sync',window)
         for view in (1,2,3):
             click(read()['view_buttons'][view])
             wait_for(lambda: read()['library_view']==view)
@@ -144,6 +151,9 @@ if __name__=='__main__':
     env={k:v for k,v in os.environ.items() if not k.startswith('WALLPAPER_LAB_') and k not in
          ('DISPLAY','WAYLAND_DISPLAY','HYPRLAND_INSTANCE_SIGNATURE','SWAYSOCK','XAUTHORITY')}
     env.update(XDG_SESSION_TYPE='x11',LIBGL_ALWAYS_SOFTWARE='1')
-    subprocess.run(['xvfb-run','-a','-s','-screen 0 1600x1000x24',sys.executable,'-B','-c',
+    # Let Xvfb reserve its own display atomically when the wrapper supports it.
+    help_text=subprocess.check_output(['xvfb-run','--help'],text=True,stderr=subprocess.STDOUT)
+    display='--auto-display' if '--auto-display' in help_text else '-a'
+    subprocess.run(['xvfb-run',display,'-s','-screen 0 1600x1000x24',sys.executable,'-B','-c',
                     'import sys;from pathlib import Path;from library_input import check;check(*map(Path,sys.argv[1:]))',
                     args.app.resolve(),root],cwd=Path(__file__).parent,env=env,check=True)

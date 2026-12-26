@@ -46,6 +46,15 @@ job compiled the engine, then failed to link CEF without XComposite and
 XDamage. The CI and source build lists now include these libraries and XFixes,
 matching the binary dependency list.
 
+At `1b33a4f`, the clean Arch job linked successfully. CTest reported 30
+passes and an expected skip for the unavailable Caelestia CLI. The subsequent
+Xvfb step timed out reopening Settings after the first view. The updated
+driver waits for the app to report the target pointer coordinates before
+sending a single click. Xvfb now allocates its own display where supported
+to avoid concurrent server collisions. Four simultaneous local runs with
+one CPU and one software rasterizer thread each passed all views and chords.
+The application code did not change for this test adjustment.
+
 Repeat both packaging commands and the archive audit on the final release
 commit as described in [the release checklist](RELEASING.md). Full hosted checks,
 real compositor handoff and a clean pacman installation require

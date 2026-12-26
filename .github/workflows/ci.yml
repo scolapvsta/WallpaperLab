@@ -47,7 +47,7 @@ jobs:
           persist-credentials: false
       - name: Build pinned dependencies and run CTest
         env:
-          BUILD_JOBS: "2"
+          BUILD_JOBS: "4"
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           ./scripts/build.sh
