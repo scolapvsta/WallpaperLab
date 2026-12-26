@@ -39,6 +39,13 @@ The clean Arch build exposed an undeclared build dependency on GLM headers.
 The source build instructions and the Arch CI container now request `glm`.
 This header-only dependency is not required by the binary installer.
 
+At `d57115e`, all seven offline installer checks and both checksums passed.
+The source audit again found 12,466 safe entries and 186 matching patch inputs.
+The packaged binary passed 50 rotating gallery and catalog cases. The Arch
+job compiled the engine, then failed to link CEF without XComposite and
+XDamage. The CI and source build lists now include these libraries and XFixes,
+matching the binary dependency list.
+
 Repeat both packaging commands and the archive audit on the final release
 commit as described in [the release checklist](RELEASING.md). Full hosted checks,
 real compositor handoff and a clean pacman installation require

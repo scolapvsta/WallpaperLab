@@ -146,7 +146,7 @@ personal paths/account data and do not upload private wallpapers.
 ```sh
 git clone --recurse-submodules https://github.com/scolapvsta/WallpaperLab.git
 cd WallpaperLab
-sudo pacman -S --needed base-devel cmake ninja git python pkgconf curl freetype2 pango fontconfig sdl2-compat ffmpeg mpv glm glew glfw freeglut libjpeg-turbo libxkbcommon lz4 libpulse wayland wayland-protocols libx11 libxrandr nss at-spi2-core libcups alsa-lib python-pillow dbus
+sudo pacman -S --needed base-devel cmake ninja git python pkgconf curl freetype2 pango fontconfig sdl2-compat ffmpeg mpv glm glew glfw freeglut libjpeg-turbo libxkbcommon lz4 libpulse wayland wayland-protocols libx11 libxrandr libxcomposite libxdamage libxfixes nss at-spi2-core libcups alsa-lib python-pillow dbus
 ./scripts/build.sh
 python3 scripts/install.py
 ```

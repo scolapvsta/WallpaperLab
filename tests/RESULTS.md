@@ -44,6 +44,16 @@ Super+Shift+F7, Super+Alt+W, Ctrl+Tab, cancellation and composing Super+Tab with
 Super button. These tests cover recording and persistence. They do not claim
 that every desktop forwards reserved combinations.
 
+Additional installed-runtime checks at `d57115e` used virtual input on private
+Sway outputs. Both physical key codes and a Super modifier flag alone with Tab
+saved Super+Tab. Hyprland 0.57.2 parsed the resulting Lua with a separate Super
+release binding. Nested Hyprland startup failed on a Wayland protocol version
+mismatch, so live Hyprland registration was not tested. With Sway test bindings
+dispatching a fixed two-step selection, all four popup layouts kept the video
+while Super+Tab was held and switched on release. Disabling and re-enabling a
+virtual output while another remained active restored changing video frames
+with the same renderer PID.
+
 See [renderer and idle measurements](../docs/RENDERER_AND_IDLE_CHECKS.md) and
 [installer checks](../docs/PACKAGING_TEST_RESULTS.md). The unresolved compositor
 teardown report and remaining release checks are in [Status](../docs/STATUS.md).
