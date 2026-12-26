@@ -62,6 +62,25 @@ filter fields, the full label and sort value were visible. Navigation remained
 available during the delay. Opening and closing the library filter dropdown
 passed at minimum window size, as did both 32-test suites.
 
+At `cfff36d`, the packaged selector passed 50 rotating gallery cases, all 22
+localized mock Workshop failures, navigation during a delayed request, the
+input and hover pixel checks, seven offline installer checks and both checksums.
+The installed executable passed the view, Undo and empty favorites sequence in
+all 22 locales. Three sequential idle samples per mode and version used ten
+seconds per sample and the same workload described above. Median CPU usage
+was 0.8% of one logical core in normal mode and 0.5% in lightweight mode for
+both 0.32 and 0.33. No other graphical tests ran during these samples.
+
+The hosted Arch job built the app and passed 31 CTest cases with one Caelestia
+CLI skip. The subsequent input fixture reported a 1280 × 1024 root but stopped
+at pointer y = 737 while trying to reach Undo. With a 900-pixel window at
+y = 62, limiting the pointer to the requested 800-pixel display reproduced
+that exact result locally. The fixture now checks the original bounds before
+moving the window to the origin and limiting its height for interaction.
+The full input sequence passed at 1280 × 800 and 1280 × 1024, including a
+repeat of the clipped-pointer simulation. This test change leaves the
+application binary unchanged.
+
 ## Library, renderer and open-source readiness — 2026-12-26
 
 Tested on Arch x86_64 with an NVIDIA GPU under Wayland. Tests used isolated

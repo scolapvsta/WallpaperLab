@@ -93,7 +93,10 @@ else: print('[]')
         # press/release together, even on a slow software-rendered display.
         target=list(map(round,point))
         event('mousemove','--window',window,*target)
-        wait_for(lambda: read()['mouse']==target)
+        try:
+            wait_for(lambda: read()['mouse']==target)
+        except AssertionError as error:
+            raise AssertionError(('unreachable pointer target',target,read()['mouse'],frame)) from error
         event('click',button)
 
     with child([app,'--appearance-settings'],env,root/'selector.log') as proc:
@@ -104,7 +107,16 @@ else: print('[]')
         frame=dict(line.split('=',1) for line in event('getwindowgeometry','--shell',window).splitlines())
         assert int(frame['X'])+int(frame['WIDTH'])<=desktop[0],(frame,desktop)
         assert int(frame['Y'])+int(frame['HEIGHT'])<=desktop[1],(frame,desktop)
-        print('PASS initial window fits',desktop,flush=True)
+        print('PASS initial window fits',desktop,frame,flush=True)
+        # Some Xvfb wrappers report a taller root than the pointer can reach.
+        # Check the app's initial bounds above, then keep the interaction
+        # fixture inside the requested 1280 x 800 screen on every runner.
+        event('windowmove',window,0,0)
+        if int(frame['HEIGHT'])>736:
+            previous=read()['view_buttons'][1]
+            event('windowsize',window,int(frame['WIDTH']),736)
+            wait_for(lambda: read()['view_buttons'][1][1]<previous[1])
+
         def capture(name):
             # Opt-in and confined to this private X server and synthetic catalog.
             if os.environ.get('LAB_INPUT_SCREENSHOTS'):
