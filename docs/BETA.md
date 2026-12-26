@@ -1,6 +1,6 @@
 # Wallpaper Lab open beta — Arch Linux x86_64
 
-Version: **0.32.0-beta.1** (the executable reports the complete beta version).
+Version: **0.33.0-beta.1** (the executable reports the complete beta version).
 This is a testing release, not stable 1.0. It includes all features formerly
 labeled through 2.5.1. The version reset does not reset preferences or presets.
 See [status and known issues](STATUS.md) before enabling system login.
@@ -46,13 +46,13 @@ login stills target 24 MiB. Both contain regenerable previews only.
 ## Install
 
 1. Update Arch normally before testing; the build needs glibc >= 2.44.
-2. Use `Wallpaper-Lab-0.32.0-beta.1-Arch-x86_64.run` from a verified build or
+2. Use `Wallpaper-Lab-0.33.0-beta.1-Arch-x86_64.run` from a verified build or
    the matching tag when available under [Releases](https://github.com/scolapvsta/WallpaperLab/releases).
    A source version alone does not establish that a binary has been published.
 3. From a terminal in that folder, run:
 
    ```sh
-   bash Wallpaper-Lab-0.32.0-beta.1-Arch-x86_64.run
+   bash Wallpaper-Lab-0.33.0-beta.1-Arch-x86_64.run
    ```
 
 Run as your desktop user. The installer asks before installing missing Arch
@@ -119,8 +119,8 @@ in place and never copy an old PID record into the live state directory.
 
 ```sh
 sha256sum -c SHA256SUMS
-bash Wallpaper-Lab-0.32.0-beta.1-Arch-x86_64.run --check
-bash Wallpaper-Lab-0.32.0-beta.1-Arch-x86_64.run --uninstall
+bash Wallpaper-Lab-0.33.0-beta.1-Arch-x86_64.run --check
+bash Wallpaper-Lab-0.33.0-beta.1-Arch-x86_64.run --uninstall
 ```
 
 `--check` verifies the embedded payload, dependencies and CLI, without replacing

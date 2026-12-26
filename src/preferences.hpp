@@ -16,7 +16,9 @@ json wallpaperPosition(const json& profiles,const std::string& path);
 void saveWallpaperPosition(const std::string& path,double x,double y);
 json loadSettings();
 json loadCarousel();
-void changeCarousel(const std::string& path, int operation);
+struct CarouselEdit { json before, after; };
+CarouselEdit changeCarousel(const std::string& path, int operation);
+void undoCarousel(const CarouselEdit& edit);
 std::vector<int> carouselItems(const json& list, const std::vector<Item>& items);
 int nextCarouselItem(const json& list, const std::vector<Item>& items, const std::string& current, int direction);
 }

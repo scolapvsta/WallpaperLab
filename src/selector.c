@@ -581,6 +581,7 @@ static void DrawSwitcherDemo(Rectangle area,float elapsed);
 static void InitPopupImages(void);
 static void PopupImages(PopupLayout layout,int count,int* indices,int position,float phase,bool enlarged,Vector2 origin);
 static Shader popupImageShader;
+static void PopupTextureZoom(Texture2D, Rectangle, Rectangle, float, float, bool, Color, float);
 static void PopupTexture(Texture2D, Rectangle, Rectangle, float, float, bool, Color);
 #include "library_ui.h"
 
@@ -609,7 +610,7 @@ static const char* popupImageFs=
     " finalColor=pixel*colDiffuse*fragColor; finalColor.a*=mask;\n"
     "}\n";
 static void InitPopupImages(void){if(popupImageShader.id)return;popupImageShader=LoadShaderFromMemory(NULL,popupImageFs);popupSizeLoc=GetShaderLocation(popupImageShader,"cardSize");popupCoverLoc=GetShaderLocation(popupImageShader,"cover");popupRadiusLoc=GetShaderLocation(popupImageShader,"radius");popupBorderLoc=GetShaderLocation(popupImageShader,"border");popupCapsLoc=GetShaderLocation(popupImageShader,"edgeCaps");popupRimLoc=GetShaderLocation(popupImageShader,"rimColor");popupSkinLoc=GetShaderLocation(popupImageShader,"skinStyle");}
-static void PopupTexture(Texture2D texture, Rectangle source, Rectangle rect, float radius, float border, bool crop, Color tint) {
+static void PopupTextureZoom(Texture2D texture, Rectangle source, Rectangle rect, float radius, float border, bool crop, Color tint, float zoom) {
     if(PixelTheme())radius=0;else if(CyberTheme())radius=3;else if(StrawberryTheme())radius=crop?13:10;
     float rim[]={AppTheme.border.r/255.f,AppTheme.border.g/255.f,AppTheme.border.b/255.f,1};float skin=ActiveThemeDesign();
     SetShaderValue(popupImageShader,popupRimLoc,rim,SHADER_UNIFORM_VEC4);SetShaderValue(popupImageShader,popupSkinLoc,&skin,SHADER_UNIFORM_FLOAT);
@@ -617,6 +618,8 @@ static void PopupTexture(Texture2D texture, Rectangle source, Rectangle rect, fl
     if(crop){
         float aspect=(rect.width/rect.height)/(texture.width/(float)texture.height);
         if(aspect>1)cover.y=1/aspect;else cover.x=aspect;
+        // Zoom only the sampled image. The border and hit target stay fixed.
+        cover.x/=zoom;cover.y/=zoom;
     }
     float caps=!crop&&g_targetMode==MODE_WAVE?1:0;
     rlDrawRenderBatchActive();
@@ -628,6 +631,9 @@ static void PopupTexture(Texture2D texture, Rectangle source, Rectangle rect, fl
     BeginShaderMode(popupImageShader);
     DrawTexturePro(texture,source,rect,(Vector2){0,0},0,tint);
     EndShaderMode();
+}
+static void PopupTexture(Texture2D texture, Rectangle source, Rectangle rect, float radius, float border, bool crop, Color tint) {
+    PopupTextureZoom(texture,source,rect,radius,border,crop,tint,1);
 }
 static void PopupCard(int index, Rectangle rect, float focus, Vector2 origin) {
     rect.x+=origin.x;rect.y+=origin.y;popupHitRects[index]=rect;if(popupView&&popupHitCount<MAX_POSSIBLE_WALLPAPERS*8){Rectangle hit=rect;hit.x+=popupHitOffset;hit.y+=popupHitOffset;popupHits[popupHitCount++]=(PopupHit){index,hit};}

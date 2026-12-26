@@ -31,6 +31,7 @@ static void SettingsNavigation(Rectangle area,const char** tabs){
     if(ControlActivated(field,hot,true)||(IsControlKeyPressed(KEY_F))){
         settingsSearching=true;EditFocus(&settingsSearchEdit,settingsQuery,true);
     }
+    if(!settingsSearching&&!*settingsQuery)UiHint(field,hot,TextFormat("%s  ·  Ctrl + F",lab_tr("Cerca nelle impostazioni")));
     if(settingsSearching)EditInput(&settingsSearchEdit,settingsQuery,sizeof(settingsQuery));
     ThemePanel(field,.2f,8,control);
     if(settingsSearching||ControlFocused(field))ControlRing(field);
@@ -51,7 +52,9 @@ static void SettingsNavigation(Rectangle area,const char** tabs){
         }
         slot++;
     }
-    if(!slot)UiText("—",area.x+16,area.y+58,16,muted);
+    Rectangle selected=settingsTabs[settingsTab];
+    NavigationMarker(selected.width?(Rectangle){selected.x+1,selected.y+6,3,selected.height-12}:(Rectangle){0},true);
+    if(!slot)TextLines(lab_tr("Nessun risultato. Prova un altro filtro."),area.x+8,area.y+58,area.width-14,14,4,muted);
 }
 static void AboutSettings(int x,int* y,int w){
     UiText(TextFormat("Wallpaper Lab %s",WALLPAPER_LAB_VERSION),x,*y,20,AppTheme.text);*y+=38;

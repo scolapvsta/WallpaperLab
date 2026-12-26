@@ -2,7 +2,6 @@
 // Only the classic view applies on selection. Browsing in the other views
 // changes the candidate, independently of the renderer on the chosen output.
 enum LibraryView { CLASSIC, GALLERY, CINEMA, STUDIO };
-static bool favoritesOnly=false;
 static Rectangle libraryViewButtons[4],libraryApply,libraryHero;
 static int libraryReveal=-1;
 static int LibraryView(void){return page==0?lab_option("library_view"):CLASSIC;}
@@ -15,7 +14,7 @@ static void ChooseLibraryView(int x,int* y,int w){
         Rectangle box={x+view*(width+8),*y,width,78};
         libraryViewButtons[view]=box;
         bool active=lab_option("library_view")==view;
-        if(Button(box,"",false,!applying)&&lab_set_option("library_view",view)){
+        if(Button(box,"",false,!applying)&&SelectLibraryView(view)){
             g_scroll.y=g_smoothScrollY=0;detailOpen=false;favoritesOnly=false;
         }
         if(active)DrawRectangleRoundedLinesEx(box,Corners(box,9),8,2,AppTheme.border);
@@ -39,9 +38,6 @@ static void ChooseLibraryView(int x,int* y,int w){
 static void InspectWallpaper(int index){
     selected_index=index;g_hoveredIndex=index;detailOpen=true;detailScroll=detailScrollDraw=0;isSearching=false;variantOpen=false;
 }
-static Texture2D LibraryTexture(int i){
-    return *lab_preview(i)&&ThumbnailReady(i)?wallpapers[i].texture:(Texture2D){0};
-}
 static void LibraryCandidate(int i){
     selected_index=g_hoveredIndex=i;detailScroll=detailScrollDraw=0;variantOpen=false;isSearching=false;
 }
@@ -49,7 +45,7 @@ static void LibraryActions(Rectangle bar,int i){
     int current=lab_current();bool playing=current==i;
     int x=bar.x+12,y=bar.y+9;
     DrawRectangleRec(bar,surface);DrawLine(bar.x,bar.y,bar.x+bar.width,bar.y,lineColor);
-    const char* action=playing?lab_tr("Attivo"):lab_tr("Applica");
+    const char* action=playing?lab_tr("In uso"):lab_tr("Applica");
     float width=fminf(bar.width*.38f,fmaxf(96,UiMeasure(action,15)+42));
     libraryApply=(Rectangle){bar.x+bar.width-width-12,y,width,40};
     bool canApply=!playing&&!applying&&!*lab_reason(i);
@@ -59,6 +55,7 @@ static void LibraryActions(Rectangle bar,int i){
     Rectangle details={libraryApply.x-48,y,40,40};
     if(GlyphButton(details,UI_GEAR,detailOpen,true,"")){if(detailOpen)detailOpen=false;else InspectWallpaper(i);}
     Rectangle fav={details.x-46,y,40,40};
+    UiHint(fav,Hot(fav,!applying),lab_tr(lab_favorite(i)?"Rimuovi dal carousel":"Aggiungi al carousel"));
     if(GlyphButton(fav,UI_STAR,lab_favorite(i),!applying,""))ToggleStar(i);
     float right=fav.x-10;
     if(bar.width>=510){
@@ -77,7 +74,8 @@ static void LibraryActions(Rectangle bar,int i){
 }
 static void FeatureArtwork(Rectangle r,int i,bool cinema){
     libraryHero=r;
-    Artwork(LibraryTexture(i),r,false);
+    bool hot=Hot(r,true);
+    LibraryArtwork(i,r,false,UiTween(r,20,hot||ControlFocused(r),.16f));
     if(cinema){
         int shade=fminf(120,r.height*.8f);
         DrawRectangleGradientV(r.x,r.y+r.height-shade-10,r.width,shade,BLANK,Fade(BLACK,.86f));
@@ -85,13 +83,15 @@ static void FeatureArtwork(Rectangle r,int i,bool cinema){
         ClippedText(lab_title(i),(Rectangle){r.x+20,r.y+r.height-50,r.width-40,42},r.height>165?27:20,WHITE);
     }
     if(r.height>=108)PreviewLabel(r,!strcmp(lab_origin(i),"local")?lab_tr("Anteprima"):lab_tr("Miniatura del Workshop"),false);
-    if(Hot(r,true)&&IsMouseButtonPressed(MOUSE_BUTTON_RIGHT))InspectWallpaper(i);
+    if(hot)SetMouseCursor(MOUSE_CURSOR_POINTING_HAND);
+    UiHint(r,hot,lab_tr("Apri i dettagli"));
+    if(ControlActivated(r,hot,true)||(hot&&IsMouseButtonPressed(MOUSE_BUTTON_RIGHT)))InspectWallpaper(i);
 }
 static void LibraryWorkspace(Rectangle area,int count,int* indices,float dt){
     int view=LibraryView(),at=-1;
     libraryHero=libraryApply=(Rectangle){0};
     for(int n=0;n<count;n++)if(indices[n]==selected_index)at=n;
-    if(!count){EmptyGallery(area,lab_tr("Nessuno sfondo corrisponde alla ricerca."),UI_SEARCH);return;}
+    if(!count){EmptyLibrary(area);return;}
     if(at<0){at=0;LibraryCandidate(indices[0]);}
     int candidate=indices[at];
     Rectangle bar={area.x,area.y+area.height-58,area.width,58};
@@ -152,17 +152,30 @@ static void LibraryWorkspace(Rectangle area,int count,int* indices,float dt){
         if(y+r.height<area.y||y>area.y+area.height)continue;
         bool selected=i==candidate,hot=Hot(r,true);
         Rectangle art=list?(Rectangle){x+8,y+8,fminf(90,tile*.33f),image}:(Rectangle){x,y,tile,image};
-        if(list||hot||selected)DrawRectangleRounded(r,Corners(r,12),10,selected?controlHover:hot?control:surface);
-        Artwork(LibraryTexture(i),art,selected);
+        float hover=UiTween(r,20,hot||ControlFocused(r),.16f);
+        if(list||hover>0||selected){
+            Color panel=selected?controlHover:list?ColorLerp(surface,control,hover):Fade(control,hover*control.a/255.f);
+            DrawRectangleRounded(r,Corners(r,12),10,panel);
+        }
+        LibraryArtwork(i,art,false,hover);
         if(selected)DrawRectangleRoundedLinesEx(r,Corners(r,12),10,2,AppTheme.border);
         if(i==current)PlayingMark(art);
         float tx=list?art.x+art.width+10:x+8,ty=list?y+13:y+image+5,tw=x+tile-tx-8;
+        // In a narrow Studio column keep the full title width. Leave room
+        // for the playing mark on the opposite side of the thumbnail.
+        bool beside=list&&tw>=176;
+        Rectangle fav=beside?(Rectangle){r.x+r.width-40,y+(r.height-32)/2,32,32}:
+                      (Rectangle){art.x+art.width-(list?36:40),art.y+(list?4:8),32,32};
+        bool tools=beside||art.width>=74;
+        if(beside)tw-=40;
         ClippedText(lab_title(i),(Rectangle){tx,ty,tw,22},16,AppTheme.text);
-        ClippedText(TextFormat("%s  ·  %s",TypeLabel(i),current==i?lab_tr("Attivo"):ResolutionLabel(i)),
+        ClippedText(TextFormat("%s  ·  %s",TypeLabel(i),current==i?lab_tr("In uso"):ResolutionLabel(i)),
                     (Rectangle){tx,ty+22,tw,18},13,muted);
-        if(hot)SetMouseCursor(MOUSE_CURSOR_POINTING_HAND);
-        if(ControlActivated(r,hot,true))LibraryCandidate(i);
-        if(hot&&IsMouseButtonPressed(MOUSE_BUTTON_RIGHT))InspectWallpaper(i);
+        if(tools&&GalleryTool(fav,UI_STAR,lab_favorite(i),starPulse[i],hover))ToggleStar(i);
+        bool cardHot=hot&&(!tools||!CheckCollisionPointRec(GetMousePosition(),fav));
+        if(cardHot)SetMouseCursor(MOUSE_CURSOR_POINTING_HAND);
+        if(ControlActivated(r,cardHot,true))LibraryCandidate(i);
+        if(cardHot&&IsMouseButtonPressed(MOUSE_BUTTON_RIGHT))InspectWallpaper(i);
     }
     EndScissorMode();inputClip=saved;
     if(maxScroll>0){

@@ -6,12 +6,13 @@ Animated wallpapers, a native Steam Workshop browser, and a customizable desktop
 carousel for **Arch Linux x86_64**. One application combines a raylib interface
 with the linux-wallpaperengine renderer. GPL-3.0.
 
-**Source version 0.32.0-beta.1** · Development beta for Arch Linux.
+**Source version 0.33.0-beta.1** · Development beta for Arch Linux.
 
 Open **Settings → Appearance → Library view** to choose Classic, Gallery,
 Cinema or Studio. Classic keeps one-click application. In the new views you
 can compare thumbnails and select a monitor before applying a wallpaper.
-Use Ctrl+F in Settings to find sections. [Controls and privacy](docs/USER_GUIDE.md#library-and-displays)
+Use Ctrl+F in Settings to find sections. Use the Undo button or Ctrl+Z while
+the confirmation is visible to reverse a favorite, reorder or view change. [Controls and privacy](docs/USER_GUIDE.md#library-and-displays)
 cover the new defaults for Web resources, media metadata and audio capture.
 
 Browse landscape covers in the [redesigned library](docs/USER_GUIDE.md#search-and-navigation),
@@ -169,7 +170,7 @@ lifecycle requirements and release checks.
 
 [User guide](docs/USER_GUIDE.md) · [Themes](docs/THEMES.md) ·
 [Architecture](docs/ARCHITECTURE.md) · [Tests](tests/RESULTS.md) ·
-[Beta status and roadmap](docs/STATUS.md) · [Development history](docs/HISTORY.md) · [Windows port notes](docs/WINDOWS_PORT.md)
+[Beta status](docs/STATUS.md) · [Roadmap and UI checklist](docs/ROADMAP.md) · [Development history](docs/HISTORY.md) · [Windows port notes](docs/WINDOWS_PORT.md)
 
 Built on [linux-wallpaperengine](https://github.com/Almamu/linux-wallpaperengine),
 [Hellpaper](https://github.com/Belial02/hellpaper), raylib and Chromium Embedded

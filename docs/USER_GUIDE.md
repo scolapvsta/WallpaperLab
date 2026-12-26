@@ -1,6 +1,6 @@
 # Wallpaper Lab user guide
 
-This guide describes **0.32.0-beta.1**, a pre-1.0 testing release. See
+This guide describes **0.33.0-beta.1**, a pre-1.0 testing release. See
 [beta status and known issues](STATUS.md) for verified scope and current limits.
 
 For installation, updates, rollback and removal, see the [installation guide](BETA.md).
@@ -244,8 +244,22 @@ only affects the gallery. Select a card for details. The inspector labels a
 Workshop thumbnail separately from a running native preview, including while
 the preview starts. A thumbnail alone cannot confirm scene compatibility.
 
-In Classic, hover over a library cover to reveal its actions. A gold star stays visible on
-favorites. Three white bars in the lower left mark the active wallpaper.
+Hover over a cover or use Tab to reveal its star. Classic also offers a trash
+button. A gold star stays visible on favorites. Three white bars in the lower
+left mark the active wallpaper. In Cinema and Studio the large preview opens
+details. While images load, their spaces remain reserved. A missing image uses
+a fallback icon. Hover or focus a compact icon to see its hint.
+
+After a favorite, reorder or view change, use **Undo** in the status bar or
+settings footer, or press **Ctrl+Z** outside a text field. The latest confirmation
+offers the action for seven seconds. Hover over the row or focus its buttons
+to keep it available. A new message replaces it. If the same data changed
+elsewhere, the app leaves the newer edit intact. Files moved to the trash
+must be restored from the system trash.
+
+**Settings → General → Reduce motion** removes animated zoom, switch travel and
+page fades. The selected state, focus ring, messages and actions remain visible.
+Lightweight mode also reduces motion.
 
 Resolution filters are grouped by single, dual, ultrawide, triple and portrait
 layouts. A group matches any of its resolutions. Individual selections follow
@@ -272,6 +286,7 @@ Workshop has the same page-size control. Page size is independent of filters.
 | Mouse wheel / scrollbar | Scroll the current panel |
 | Ctrl + mouse wheel | Resize thumbnails |
 | Ctrl + L | Focus search |
+| Ctrl + Z | Undo the last eligible edit while its confirmation is visible |
 | Ctrl + A / C / V | Select all, copy or paste in text fields |
 | Middle-button vertical drag | Scroll grids, properties, settings and menus |
 | Esc | Cancel capture or close the active popup/panel |
@@ -392,7 +407,7 @@ palettes; 2077 and Arcade are dark;
 Strawberry core is light. Fresh installations start with Default.
 
 **Suggested Theme Fonts** selects the theme font. Enable **General Fonts** to
-apply an independent font throughout the UI and switcher. Disable the checkbox
+apply an independent font throughout the UI and switcher. Turn off the switch
 to return to the theme font. An app background can be imported and reset to a
 theme preset. Reduced motion stops decorative animation.
 [Theme details and attribution](THEMES.md).

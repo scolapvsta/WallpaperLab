@@ -98,15 +98,22 @@ json loadCarousel() {
     for(auto& entry:list)if(entry.is_string()&&seen.insert(entry.get<std::string>()).second)clean.push_back(entry);
     return clean;
 }
-void changeCarousel(const std::string& path,int operation) {
+CarouselEdit changeCarousel(const std::string& path,int operation) {
     ControllerLock lock;
-    auto list=loadCarousel();auto it=std::find(list.begin(),list.end(),json(path));
+    auto before=loadCarousel();auto list=before;auto it=std::find(list.begin(),list.end(),json(path));
     if(operation==0) {if(it==list.end())list.push_back(path);else list.erase(it);}
     else if(it!=list.end()) {
         auto index=it-list.begin(),other=index+(operation<0?-1:1);
         if(other>=0&&other<(long)list.size())std::swap(list[index],list[other]);
     }
-    writeJson(configDir()/"carousel.json",list);
+    if(before!=list)writeJson(configDir()/"carousel.json",list);
+    return {std::move(before),std::move(list)};
+}
+void undoCarousel(const CarouselEdit& edit) {
+    ControllerLock lock;
+    if(!edit.before.is_array()||loadCarousel()!=edit.after)
+        throw std::runtime_error("Modifiche da un’altra finestra. Impossibile annullare.");
+    writeJson(configDir()/"carousel.json",edit.before);
 }
 std::vector<int> carouselItems(const json& list,const std::vector<Item>& items) {
     std::vector<int> indices;

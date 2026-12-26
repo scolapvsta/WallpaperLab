@@ -103,8 +103,8 @@ images, game sprites and third-party asset packs are not bundled.
 
 **Suggested Theme Fonts** selects a font for the current theme and remembers it
 per theme. **General Fonts** stores an independent selection and has an adjacent
-checkbox. Enabling it overrides the suggested font throughout the UI, including
-headers and the switcher; disabling it immediately restores the theme font.
+switch. Enabling it overrides the suggested font throughout the UI, including
+headers and the switcher. Turning it off immediately restores the theme font.
 The stored general selection remains available while the override is disabled.
 Fonts are registered only within the application process.
 

@@ -766,6 +766,9 @@ const char* lab_title(int i){return items.at(i).title.c_str();}
 const char* lab_preview(int i){return items.at(i).preview.c_str();}
 const char* lab_origin(int i){return items.at(i).origin.c_str();}
 const char* lab_type(int i){return items.at(i).type.c_str();}
+void lab_dismiss_error(const char* message){
+    if(localizedDiagnostic(errorMessage)==message)errorMessage.clear();
+}
 const char* lab_error(){static std::string text;text=localizedDiagnostic(errorMessage);return text.c_str();}
 int lab_current(){auto p=activePath;for(int i=0;i<lab_count();++i)if(items[i].path==p)return i;return -1;}
 int lab_uses_awww(int i){return i>=0&&i<lab_count()&&usesAwww(items[i],settings);}
@@ -924,7 +927,39 @@ const char* lab_reason(int i){static std::string text;text=localizedDiagnostic(i
 int lab_favorite(int i){return i>=0&&i<lab_count()&&std::find(carousel.begin(),carousel.end(),json(items[i].path))!=carousel.end();}
 int lab_carousel_count(){return carouselOrder.size();}
 int lab_carousel_item(int index){const auto& order=carouselOrder;return index>=0&&index<(int)order.size()?order[index]:-1;}
-int lab_favorite_change(int i,int direction){return guarded([&]{if(i<0||i>=lab_count())return;if(!direction&&!lab_favorite(i)&&!items[i].reason.empty())throw std::runtime_error(items[i].reason);changeCarousel(items.at(i).path,direction);carousel=loadCarousel();carouselOrder=carouselItems(carousel,items);});}
+static CarouselEdit lastEdit;
+int lab_favorite_change(int i,int direction){
+    if(i<0||i>=lab_count())return 0;
+    bool changed=false;
+    int ok=guarded([&]{
+        if(!direction&&!lab_favorite(i)&&!items[i].reason.empty())throw std::runtime_error(items[i].reason);
+        auto edit=changeCarousel(items.at(i).path,direction);
+        carousel=edit.after;
+        carouselOrder=carouselItems(carousel,items);
+        changed=edit.before!=edit.after;
+        if(changed)lastEdit=std::move(edit);
+    });
+    return ok&&changed;
+}
+int lab_undo_favorite(){
+    return guarded([&]{
+        undoCarousel(lastEdit);
+        carousel=std::move(lastEdit.before);
+        lastEdit={};
+        carouselOrder=carouselItems(carousel,items);
+    });
+}
+int lab_change_view(int expected,int value){
+    return guarded([&]{
+        ControllerLock lock;
+        auto latest=loadSettings();
+        if(latest.at("library_view")!=expected)
+            throw std::runtime_error("Modifiche da un’altra finestra. Impossibile annullare.");
+        latest["library_view"]=std::clamp(value,0,3);
+        writeJson(configDir()/"settings.json",latest);
+        settings=std::move(latest);
+    });
+}
 int lab_next(int direction){
     if(pending.valid())return 0;
     errorMessage.clear();pendingPreview=false;

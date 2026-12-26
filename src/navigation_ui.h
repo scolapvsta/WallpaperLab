@@ -12,10 +12,6 @@ static bool NavigationItem(Rectangle r,UiIcon icon,const char* label,bool active
         if(PixelTheme())DrawRectangleRec(r,face);
         else DrawRectangleRounded(r,Corners(r,8),10,face);
     }
-    if(active&&!sidebar){
-        float width=compact?28:r.width-20;
-        DrawRectangleRounded((Rectangle){r.x+(r.width-width)/2,74,width,3},1,6,AppTheme.border);
-    }
     Icon(icon,(Vector2){r.x+(compact?r.width/2:21),r.y+r.height/2},ink,active);
     if(!compact)ControlCaption(r,label,40,9,ink);
     if(hot)SetMouseCursor(MOUSE_CURSOR_POINTING_HAND);
@@ -56,6 +52,7 @@ static void Masthead(int sw){
     float x=fmaxf(260,74+UiMeasure("Wallpaper Lab",23)+34),width=0;
     for(int i=0;i<count;i++)width+=UiMeasure(names[i],15)+66;
     bool compact=x+width+12>headerSettings.x;
+    Rectangle marker={0};
     for(int i=0;i<count;i++){
         int destination=pages[i];
         Rectangle r={x,21,compact?44:UiMeasure(names[i],15)+56,38};
@@ -63,9 +60,14 @@ static void Masthead(int sw){
         if(NavigationItem(r,icons[i],compact?"":names[i],page==destination,!applying,false)){
             ChangePage(destination);choiceOpen=-1;
         }
-        if(compact&&(Hot(r,true)||ControlFocused(r)))UiText(names[i],r.x,60,12,AppTheme.text);
+        if(compact)UiHint(r,Hot(r,true),names[i]);
+        if(page==destination){
+            float span=compact?28:r.width-20;
+            marker=(Rectangle){r.x+(r.width-span)/2,74,span,3};
+        }
         x+=r.width+10;
     }
+    NavigationMarker(marker,false);
     if(GlyphButton(headerSettings,UI_GEAR,settingsOpen||page==2,!applying,"")){
         settingsOpen=!settingsOpen;choiceOpen=-1;settingsScroll=settingsScrollDraw=0;SetRecording(false);
     }
@@ -73,7 +75,7 @@ static void Masthead(int sw){
         if(lab_stop_wallpapers())quitWallpaperLab=true;
         else snprintf(notice,sizeof(notice),"%s",lab_error());
     }
-    if(Hot(headerPower,true)||ControlFocused(headerPower))UiText(lab_tr("Spegni e esci"),sw-24-UiMeasure(lab_tr("Spegni e esci"),12),61,12,muted);
+    UiHint(headerPower,Hot(headerPower,true),lab_tr("Spegni e esci"));
     float right=headerSettings.x-20;
     if(StrawberryTheme()&&right-x>176){
         headerDecoration=(Rectangle){right-142,5,142,65};

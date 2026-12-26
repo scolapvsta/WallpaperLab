@@ -1,9 +1,10 @@
 # Current beta status
 
-The **0.32.0-beta.1** source revision includes three additional library views,
-Unicode search and editing, explicit media and Web permissions, stricter login
-publication, and verified installer handoff. This version remains in testing.
-See the [verification report](../tests/RESULTS.md) for measurements and limitations.
+The **0.33.0-beta.1** branch adds reversible carousel and library view edits,
+keyboard and pointer hints, motion controls and thumbnail loading feedback to
+the four library views. It remains a development beta. See the [combined
+roadmap](ROADMAP.md), [UI checklist](ROADMAP.md#ui--interaction-and-feedback)
+and [verification report](../tests/RESULTS.md).
 
 ## Version mapping and release policy
 
@@ -27,7 +28,8 @@ See the [verification report](../tests/RESULTS.md) for measurements and limitati
 | 0.30.3-beta.1 | Late monitor attachment and bounded display discovery for login panoramas |
 | 0.31.0-beta.1 | Redesigned gallery, navigation, switchers and application icon |
 | 0.31.1-beta.1 | Use the installed SVG directly in application menus |
-| **0.32.0-beta.1** | Library views, input, renderer, privacy, installer and contributor checks |
+| 0.32.0-beta.1 | Library views, input, renderer, privacy, installer and contributor checks |
+| **0.33.0-beta.1** | Interaction feedback, reversible edits, navigation and loading states |
 
 The executable, build manifest, installer, full source archive and release tag
 use the same complete version. Subsequent releases use `0.x.y-beta.N` and GitHub's

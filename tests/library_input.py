@@ -46,12 +46,25 @@ else: print('[]')
 """)
     fake.chmod(0o755)
     env['PATH']=str(fake.parent)+os.pathsep+env['PATH']
+    pixels = os.environ.get('LAB_INPUT_PIXELS')
+    if pixels:
+        from PIL import Image, ImageChops, ImageDraw, ImageGrab
     for i in range(10):
         project = root / 'library' / str(1000+i)
         project.mkdir(parents=True)
         (project / 'index.html').write_text('<p>Fixture</p>')
         (project / 'project.json').write_text(json.dumps({
             'type':'web', 'file':'index.html', 'title':f'Wallpaper {i}'}))
+        if pixels and i==0:
+            image=Image.new('RGB',(480,280),(16,44,62))
+            draw=ImageDraw.Draw(image)
+            for column in range(10):
+                x,y=25+column*44,18+column*17
+                draw.ellipse((x,y,x+85,y+82),fill=(28+column*22,200,158))
+            image.save(project/'preview.png')
+            doc=json.loads((project/'project.json').read_text())
+            doc['preview']='preview.png'
+            (project/'project.json').write_text(json.dumps(doc))
     settings = config / 'settings.json'
     settings.write_text(json.dumps(dict(language='it', reduce_motion=True, caelestia_enabled=False)))
 
@@ -92,12 +105,52 @@ else: print('[]')
         assert int(frame['X'])+int(frame['WIDTH'])<=desktop[0],(frame,desktop)
         assert int(frame['Y'])+int(frame['HEIGHT'])<=desktop[1],(frame,desktop)
         print('PASS initial window fits',desktop,flush=True)
+        def capture(name):
+            # Opt-in and confined to this private X server and synthetic catalog.
+            if os.environ.get('LAB_INPUT_SCREENSHOTS'):
+                subprocess.run(['import','-window',window,str(root/(name+'.png'))],check=True,timeout=10)
+
+        click(read()['view_buttons'][1])
+        wait_for(lambda: read()['feedback']['undo']==2 and read()['feedback']['button'][0]>0)
+        assert not read()['feedback']['motion']
+        capture('appearance')
+        click(read()['feedback']['button'])
+        wait_for(lambda: read()['library_view']==0 and not read()['feedback']['undo'])
+        assert json.loads(settings.read_text())['library_view']==0
+        print('PASS reduced motion and undo in settings',flush=True)
+        for enabled in (True,False):
+            click(read()['general_font_check'])
+            wait_for(lambda: read()['general_font_enabled']==enabled)
+        print('PASS general font switch',flush=True)
         for view in (1,2,3):
             click(read()['view_buttons'][view])
             wait_for(lambda: read()['library_view']==view)
             assert json.loads(settings.read_text())['library_view']==view
             event('key','Escape')
             wait_for(lambda: not read('ui')['settings'])
+            if view==1:
+                x,y,w,h=read()['library_cards'][0]
+                star=(x+w-24,y+24)
+                event('mousemove','--window',window,*map(round,star))
+                wait_for(lambda: read()['feedback']['hint'])
+                capture('hint')
+                click(star)
+                wait_for(lambda: read()['feedback']['undo']==1)
+                carousel=config/'carousel.json'
+                assert len(json.loads(carousel.read_text()))==1
+                capture('favorite')
+                event('key','ctrl+z')
+                wait_for(lambda: not read()['feedback']['undo'])
+                assert json.loads(carousel.read_text())==[]
+                click(star)
+                wait_for(lambda: read()['feedback']['undo']==1)
+                external=[str(root/'library'/'1001')]
+                carousel.write_text(json.dumps(external))
+                event('key','ctrl+z')
+                wait_for(lambda: read()['feedback']['error'])
+                assert json.loads(carousel.read_text())==external
+                capture('conflict')
+                print('PASS delayed hint, cover star, Ctrl+Z and conflict handling',flush=True)
             for n in (1,0,1,0):
                 x,y,w,h=read()['library_cards'][n]
                 click((x+w/2,y+h/2))
@@ -125,6 +178,60 @@ else: print('[]')
         event('key','Escape')
         wait_for(lambda: read()['settings_tabs'][4][0]>0)
         print('PASS small window, arrows, localized settings search and reset',flush=True)
+        click(read()['settings_tabs'][4])
+        wait_for(lambda: read('ui.style')['settings_tab']==4 and '41' in read()['choices'])
+        toggle=read()['choices']['41']['control']
+        click(toggle)
+        wait_for(lambda: read()['choices']['41']['value']==0)
+        capture('general')
+        if pixels:
+            click(read()['settings_tabs'][3])
+            wait_for(lambda: read('ui.style')['settings_tab']==3)
+            click(read()['view_buttons'][1])
+            wait_for(lambda: read()['library_view']==1)
+            event('key','Escape')
+            wait_for(lambda: not read('ui')['settings'])
+            def move(px,py):
+                event('mousemove','--window',window,px,py)
+            move(80,40)
+            wait_for(lambda: read()['mouse']==[80,40])
+            frame=dict(line.split('=',1) for line in event('getwindowgeometry','--shell',window).splitlines())
+            x,y,w,h=read()['library_cards'][0]
+            left,top=int(frame['X'])+int(x),int(frame['Y'])+int(y)
+            def sample():
+                return ImageGrab.grab(bbox=(left+30,top+42,left+160,top+122),xdisplay=os.environ['DISPLAY'])
+            time.sleep(.6)
+            before=sample()
+            for duration in (.04,.09,.16):
+                move(110,245)
+                time.sleep(duration)
+                move(80,40)
+                time.sleep(.025)
+            move(110,245)
+            wait_for(lambda: read()['mouse']==[110,245])
+            # The input poll can publish fresh coordinates before the first
+            # animated frame. Let the 160 ms track run before checking rest.
+            time.sleep(.22)
+            wait_for(lambda: not read()['feedback']['motion'])
+            assert ImageChops.difference(before,sample()).getbbox()
+            assert [x,y,w,h]==read()['library_cards'][0]
+            capture('zoom')
+            move(80,40)
+            wait_for(lambda: read()['mouse']==[80,40])
+            # The input poll can publish fresh coordinates before the first
+            # animated frame. Let the 160 ms track run before checking rest.
+            time.sleep(.22)
+            wait_for(lambda: not read()['feedback']['motion'])
+            assert not ImageChops.difference(before,sample()).getbbox()
+            print('PASS interrupted hover, fixed card bounds and pixel restoration',flush=True)
+            click(read()['header']['settings'])
+            wait_for(lambda: read('ui')['settings'])
+            click(read()['settings_tabs'][4])
+            wait_for(lambda: read('ui.style')['settings_tab']==4)
+        click(toggle)
+        wait_for(lambda: read()['choices']['41']['value']==1 and not read()['feedback']['motion'])
+        assert json.loads(settings.read_text())['reduce_motion']
+        print('PASS live motion preference and settled control state',flush=True)
         click(read()['settings_tabs'][2])
         wait_for(lambda: read('ui.style')['settings_tab']==2 and read()['shortcut'][0]>0)
 
@@ -150,12 +257,18 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--app',type=Path,required=True)
     parser.add_argument('--output',type=Path,required=True)
+    parser.add_argument('--pixels',action='store_true',help='Check animated artwork using Pillow with XCB')
+    parser.add_argument('--screenshots',action='store_true',help='Save private Xvfb captures using ImageMagick')
     args=parser.parse_args()
     args.output.mkdir(parents=True,exist_ok=True)
     root=Path(tempfile.mkdtemp(dir=args.output.resolve(),prefix='input-'))
     env={k:v for k,v in os.environ.items() if not k.startswith('WALLPAPER_LAB_') and k not in
          ('DISPLAY','WAYLAND_DISPLAY','HYPRLAND_INSTANCE_SIGNATURE','SWAYSOCK','XAUTHORITY')}
     env.update(XDG_SESSION_TYPE='x11',LIBGL_ALWAYS_SOFTWARE='1')
+    if args.pixels:
+        env['LAB_INPUT_PIXELS']='1'
+    if args.screenshots:
+        env['LAB_INPUT_SCREENSHOTS']='1'
     # Let Xvfb reserve its own display atomically when the wrapper supports it.
     help_text=subprocess.check_output(['xvfb-run','--help'],text=True,stderr=subprocess.STDOUT)
     display='--auto-display' if '--auto-display' in help_text else '-a'

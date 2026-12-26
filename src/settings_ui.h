@@ -10,19 +10,37 @@ static char choiceLabels[128][256];static int choiceSelected=0;static Rectangle 
 static bool choiceToggle[CHOICE_COUNT];static int choiceToggleValue[CHOICE_COUNT];
 static bool ToggleRow(Rectangle row,const char* label,const char* state,bool value,bool enabled){
  bool hot=Hot(row,enabled);Color ink=enabled?AppTheme.text:Fade(AppTheme.text,.4f);
- int labelLines=UiMeasure(label,13)>row.width-76?2:1;int h=TextLines(label,row.x,row.y+(state?0:(row.height-labelLines*20)/2),row.width-76,13,2,ink);
- if(state&&*state)TextLines(state,row.x,row.y+h+1,row.width-76,12,2,enabled?muted:Fade(muted,.4f));
+ if(*label){
+  int labelLines=UiMeasure(label,13)>row.width-76?2:1;
+  int h=TextLines(label,row.x,row.y+(state?0:(row.height-labelLines*20)/2),row.width-76,13,2,ink);
+  if(state&&*state)TextLines(state,row.x,row.y+h+1,row.width-76,12,2,enabled?muted:Fade(muted,.4f));
+ }
  Rectangle track={row.x+row.width-54,row.y+(row.height-24)/2,48,24};
- Color trackColor=value?AppTheme.border:ColorLerp(surface,AppTheme.text,hot?.35f:.22f);
+ bool activated=ControlActivated(row,hot,enabled);
+ bool next=activated?!value:value;
+ float position=UiTween(track,4,next,activated&&ControlFocused(row)?0:.15f);
+ float hover=UiTween(track,5,hot,.105f);
+ float press=PointerPress(track,hot,hot&&IsMouseButtonDown(MOUSE_BUTTON_LEFT));
+ Color off=ColorLerp(surface,AppTheme.text,.22f+.13f*hover);
+ Color trackColor=ColorLerp(off,AppTheme.border,position);
  float opacity=enabled?1:.45f;
- Vector2 center={track.x+(value?36:12),track.y+12};
+ Vector2 center={track.x+12+24*position,track.y+12};
  DrawRectangleRounded(track,PixelTheme()?0:1,12,Fade(trackColor,opacity));
- if(hot)DrawRectangleRoundedLinesEx(track,PixelTheme()?0:1,12,1,Fade(AppTheme.border,.55f));
- Color thumb=Fade(value?AccentInk():AppTheme.text,opacity);
- if(PixelTheme())DrawRectangle(center.x-8,center.y-8,16,16,thumb);
- else DrawCircleV(center,9,thumb);
+ if(hover>0||press>0)DrawRectangleRoundedLinesEx(track,PixelTheme()?0:1,12,1,Fade(AppTheme.border,fmaxf(.55f*hover,.85f*press)));
+ // Interpolating opposite thumb colors can erase the thumb mid-transition.
+ Color thumb=position>=1?AccentInk():AppTheme.text;
+ if(position>0&&position<1){
+  unsigned rgb=(trackColor.r<<16)|(trackColor.g<<8)|trackColor.b;
+  thumb=LabLuminance(rgb)>.179?BLACK:WHITE;
+ }
+ thumb=Fade(thumb,opacity);
+ float radius=(PixelTheme()?8:9)-(uiMotion.reduced?0:press);
+ if(PixelTheme()){
+  int side=roundf(radius);
+  DrawRectangle(roundf(center.x)-side,center.y-side,2*side,2*side,thumb);
+ }else DrawCircleV(center,radius,thumb);
  if(hot)SetMouseCursor(MOUSE_CURSOR_POINTING_HAND);
- return ControlActivated(row,hot,enabled)?!value:value;
+ return next;
 }
 static bool SwitchToggle(Rectangle row,const char* label,bool value){return ToggleRow(row,label,NULL,value,!applying);}
 static int ToggleHeight(const char* label,const char** options,int w){
@@ -77,9 +95,10 @@ static int ChoiceSample(int id,const char* name,Rectangle row){
 }
 static bool ChoiceField(int id,Rectangle box,const char* label,bool enabled){
  bool hot=Hot(box,enabled),open=choiceOpen==id;
- Color face=hot||open?controlHover:control;
+ ButtonResponse state=ButtonState(box,hot,hot&&IsMouseButtonDown(MOUSE_BUTTON_LEFT));
+ Color face=open?controlHover:ColorLerp(control,controlHover,state.hover);
  ThemePanel(box,.2f,10,enabled?face:Fade(face,.52f));
- if(open||hot)ButtonFeedback(box,true,false,open);
+ DrawButtonResponse(state,open);
  int leading=ChoiceSample(id,label,box);
  ControlCaption(box,label,leading,26,enabled?AppTheme.text:muted);
  Chevron((Vector2){box.x+box.width-15,box.y+box.height/2},open,open?AppTheme.border:muted);
@@ -140,7 +159,8 @@ static void ChoiceOverlay(void){
  if(CheckCollisionPointRec(GetMousePosition(),choiceList)){static float wheelRest=0;wheelRest+=ScrollInput(choiceList);int steps=truncf(wheelRest);wheelRest-=steps;choiceScroll=Clamp(choiceScroll-steps,0,fmaxf(0,count-visible));}
  memset(choiceRows[id],0,sizeof(choiceRows[id]));for(int n=0;n<visible;n++){int i=n+choiceScroll;Rectangle row={choiceList.x+4,choiceList.y+4+n*34,choiceList.width-20,32};choiceRows[id][i]=row;
   bool hot=Hot(row,true),active=!choiceMulti&&i==choiceSelected;
-  if(hot||active)DrawRectangleRounded(row,Corners(row,6),8,hot?controlHover:control);
+  float hover=UiTween(row,6,hot,.09f);
+  if(hover>0||active)DrawRectangleRounded(row,Corners(row,6),8,ColorLerp(active?control:surface,controlHover,hover));
   int leading=ChoiceSample(id,choiceLabels[i],row);
   ControlCaption(row,choiceLabels[i],leading,active?32:8,active?AppTheme.border:AppTheme.text);
   if(active)Icon(UI_CHECK,(Vector2){row.x+row.width-14,row.y+16},AppTheme.border,true);
@@ -180,39 +200,45 @@ static bool UpdateSettingNumber(void){
  return false;
 }
 static int uiSliderDrag=-1;static Rectangle adjustmentTracks[3],opacityTrack;
-static void SliderTrack(Rectangle track,float amount,bool active){
+static void SliderTrack(Rectangle track,float amount,bool active,bool hot){
     float t=Clamp(amount,0,1);
-    Color rail=ColorLerp(surface,AppTheme.text,.2f);
+    float hover=UiTween(track,7,hot||active,.105f);
+    float drag=UiTween(track,8,active,active?0:.12f);
+    if(active||hot)SetMouseCursor(MOUSE_CURSOR_RESIZE_EW);
+    Color rail=ColorLerp(surface,AppTheme.text,.2f+.1f*hover);
     DrawRectangleRounded(track,1,6,rail);
     if(t>0)DrawRectangleRounded((Rectangle){track.x,track.y,track.width*t,track.height},1,6,AppTheme.border);
     Vector2 center={track.x+track.width*t,track.y+track.height/2};
-    if(active)DrawCircleV(center,11,Fade(AppTheme.border,.2f));
+    if(hover>0||drag>0)DrawCircleV(center,11,Fade(AppTheme.border,.11f*hover+.12f*drag));
     DrawCircleV(center,7,surface);
     DrawCircleV(center,5.5f,AppTheme.border);
 }
 static bool ValueSlider(int id,int x,int* y,int w,const char* label,float* value,float lo,float hi,bool signedValue){
  int top=*y;UiText(label,x,top,14,AppTheme.text);const char* number=signedValue?TextFormat("%+.0f%%",*value*100):TextFormat("%.0f%%",*value*100);UiText(number,x+w-UiMeasure(number,13),top,13,muted);
  Rectangle track={x+5,top+28,w-10,5};if(id==0)opacityTrack=track;else if(id<=3)adjustmentTracks[id-1]=track;
- if(Hot((Rectangle){x,top+17,w,26},!applying)&&IsMouseButtonPressed(MOUSE_BUTTON_LEFT))uiSliderDrag=id;
+ bool overTrack=Hot((Rectangle){x,top+17,w,26},!applying);
+ if(overTrack&&IsMouseButtonPressed(MOUSE_BUTTON_LEFT))uiSliderDrag=id;
  bool committed=false;if(uiSliderDrag==id){*value=lo+Clamp((GetMouseX()-track.x)/track.width,0,1)*(hi-lo);if(!IsMouseButtonDown(MOUSE_BUTTON_LEFT)){uiSliderDrag=-1;committed=true;}}
- float t=(*value-lo)/(hi-lo);SliderTrack(track,t,uiSliderDrag==id);if(Hot((Rectangle){x,top+17,w,26},!applying)||uiSliderDrag==id)SetMouseCursor(MOUSE_CURSOR_RESIZE_EW);*y+=48;return committed;
+ float t=(*value-lo)/(hi-lo);SliderTrack(track,t,uiSliderDrag==id,overTrack);*y+=48;return committed;
 }
 
 static bool EntrySlider(int x,int* y,int w,const char* label,float* value){
  int top=*y,cw=fminf(292,w*.6f);TextLines(label,x,top+5,w-cw-8,13,2,AppTheme.text);Rectangle box={x+w-cw,top,cw,34};ThemePanel(box,.2f,8,control);opacityTrack=(Rectangle){box.x+10,top+16,cw-66,4};
- if(Hot(box,!applying)&&IsMouseButtonPressed(MOUSE_BUTTON_LEFT))uiSliderDrag=0;bool commit=false;
+ bool overTrack=Hot(box,!applying);
+ if(overTrack&&IsMouseButtonPressed(MOUSE_BUTTON_LEFT))uiSliderDrag=0;bool commit=false;
  if(uiSliderDrag==0){*value=Clamp((GetMouseX()-opacityTrack.x)/opacityTrack.width,0,1)*.3f;if(!IsMouseButtonDown(MOUSE_BUTTON_LEFT)){uiSliderDrag=-1;commit=true;}}
  themeTransparencyPreview=uiSliderDrag==0?*value*100:-1;
- SliderTrack(opacityTrack,*value/.3f,uiSliderDrag==0);UiText(TextFormat("%.0f%%",*value*100),box.x+cw-42,top+10,12,muted);*y+=43;return commit;
+ SliderTrack(opacityTrack,*value/.3f,uiSliderDrag==0,overTrack);UiText(TextFormat("%.0f%%",*value*100),box.x+cw-42,top+10,12,muted);*y+=43;return commit;
 }
 
 // Compact setting slider with explicit units; values persist on release.
 static bool NumberSlider(int id,int x,int* y,int w,const char* label,float* value,float lo,float hi,const char* suffix){
  int top=*y;TextLines(label,x,top,w-90,14,2,AppTheme.text);const char* number=TextFormat(!strcmp(suffix,"×")?"%.2f%s":"%.0f%s",*value,suffix);UiText(number,x+w-UiMeasure(number,13),top,13,muted);Rectangle track={x+5,top+28,w-10,4};numberTracks[id]=track;
- if(Hot((Rectangle){x,top+18,w,25},!applying)&&IsMouseButtonPressed(MOUSE_BUTTON_LEFT))uiSliderDrag=id;
+ bool overTrack=Hot((Rectangle){x,top+18,w,25},!applying);
+ if(overTrack&&IsMouseButtonPressed(MOUSE_BUTTON_LEFT))uiSliderDrag=id;
  if(hi<=lo)hi=lo+.0001f;
  bool commit=false;if(uiSliderDrag==id){*value=lo+Clamp((GetMouseX()-track.x)/track.width,0,1)*(hi-lo);if(!IsMouseButtonDown(MOUSE_BUTTON_LEFT)){uiSliderDrag=-1;commit=true;}}
- SliderTrack(track,(*value-lo)/(hi-lo),uiSliderDrag==id);*y+=48;return commit;
+ SliderTrack(track,(*value-lo)/(hi-lo),uiSliderDrag==id,overTrack);*y+=48;return commit;
 }
 static bool NumberStepButton(Rectangle box,bool up,bool enabled){
  bool clicked=Button(box,"",false,enabled);float cx=box.x+box.width/2,cy=box.y+box.height/2,dy=up?-1:1;Color ink=enabled?AppTheme.text:Fade(AppTheme.text,.35f);
@@ -231,9 +257,10 @@ static void EditableTimingSlider(int id,int x,int* y,int w,const char* label,con
  if(duration)UiText("s",field.x+field.width-15,field.y+7,12,muted);
  if(NumberStepButton(up,true,!applying&&value<hi))lab_set_option(key,lround(fmin(hi,value+1)*scale));
  if(NumberStepButton(down,false,!applying&&value>lo))lab_set_option(key,lround(fmax(lo,value-1)*scale));
- if(Hot((Rectangle){x,top+25,w,21},!applying)&&IsMouseButtonPressed(MOUSE_BUTTON_LEFT))uiSliderDrag=id;
+ bool overTrack=Hot((Rectangle){x,top+25,w,21},!applying);
+ if(overTrack&&IsMouseButtonPressed(MOUSE_BUTTON_LEFT))uiSliderDrag=id;
  if(uiSliderDrag==id){value=lo+Clamp((GetMouseX()-track.x)/track.width,0,1)*(hi-lo);if(!IsMouseButtonDown(MOUSE_BUTTON_LEFT)){uiSliderDrag=-1;value=duration?roundf(value*10)/10:roundf(value);lab_set_option(key,lround(value*scale));}}
- float t=Clamp((value-lo)/(hi-lo),0,1);SliderTrack(track,t,uiSliderDrag==id);*y+=50;
+ float t=Clamp((value-lo)/(hi-lo),0,1);SliderTrack(track,t,uiSliderDrag==id,overTrack);*y+=50;
 }
 static void SettingSlider(int id,int x,int* y,int w,const char* label,const char* key,int lo,int hi,const char* suffix){
  if(!strcmp(key,"awww_duration")||!strcmp(key,"awww_step")){EditableTimingSlider(id,x,y,w,label,key);return;}

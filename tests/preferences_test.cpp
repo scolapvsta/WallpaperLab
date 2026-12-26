@@ -82,6 +82,15 @@ int main(){
         require(nextCarouselItem(list,items,"/one",1)==1,"wrap or unsupported skip failed");
         require(nextCarouselItem(list,items,"/two",-1)==0,"reverse wrap failed");
         list.insert(list.begin(),"/missing");require(nextCarouselItem(list,items,"/missing",1)==1,"missing entry not skipped");
+        auto original=loadCarousel();
+        auto removed=changeCarousel("/one",0);
+        undoCarousel(removed);require(loadCarousel()==original,"undo must preserve the original order");
+        auto move=changeCarousel("/two",1);
+        auto added=changeCarousel("/other",0);
+        rejects([&]{undoCarousel(move);},"undo overwrote an intervening edit");
+        require(loadCarousel()==added.after,"failed undo changed the list");
+        undoCarousel(added);undoCarousel(move);
+        require(loadCarousel()==original,"undo did not restore reordered carousel");
         changeCarousel("/one",-1);require(loadCarousel()[0]=="/one","reorder not persisted");
         changeCarousel("/one",0);require(loadCarousel().size()==2,"remove not persisted");
         changeCarousel("/two",0);rejects([&]{nextCarouselItem(loadCarousel(),items,"",1);},"unsupported-only cycle accepted");

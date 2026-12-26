@@ -1,5 +1,6 @@
 #pragma once
 #include "theme_catalog.h"
+#include "ui_motion.h"
 static Shader backdropShader;
 static int backdropResolution,backdropTime,backdropStyle,backdropBase,backdropAccent,backdropAlpha;
 static float themeRoundness=1,uiSurfaceAlpha=1,themeTransparencyPreview=-1;
@@ -70,20 +71,61 @@ static void ThemeButton(Rectangle r,Color color,bool textOnly){
  if(StrawberryTheme())BerryCookie(r,color);else if(PixelTheme())ArcadeButton(r,color);else ThemePanel(r,.22f,12,color);
  if(CyberTheme()&&textOnly&&r.width>70){DrawRectangle(r.x+6,r.y+8,2,fminf(12,r.height-16),Fade(CyberSecondary(),.65f));}
 }
-static void ButtonFeedback(Rectangle r,bool hot,bool pressed,bool active){
- if(DefaultTheme()){
-  if(hot||active)DrawRectangleRoundedLinesEx(r,Corners(r,7),10,1,Fade(AppTheme.border,hot?.52f:.28f));
-  if(pressed)DrawRectangleRounded(r,Corners(r,7),10,Fade(BLACK,.16f));
- }else if(CyberTheme()){
-  if(hot||active)DrawRectangle(r.x+8,r.y+r.height-2,r.width-16,2,hot?CyberSecondary():AppTheme.border);
-  if(pressed)CyberPanel(r,Fade(BLACK,.18f));
- }else if(StrawberryTheme()){
-  if(hot||active)DrawRectangleRoundedLinesEx((Rectangle){r.x+1,r.y+1,r.width-2,r.height-2},1,20,hot?2:1.3f,Fade(AppTheme.border,pressed?.9f:hot?.75f:.5f));
-  if(hot)DrawRectangleRounded((Rectangle){r.x+5,r.y+4,r.width-10,r.height-8},1,20,Fade(pressed?ThemeHex(0xc9974f):WHITE,pressed?.15f:.2f));
- }else if(PixelTheme()){
-  if(ArcadeRoundButton(r)){Vector2 c={r.x+r.width/2,r.y+r.height/2};float radius=fminf(r.width,r.height)/2-2;if(hot||active)DrawRing(c,radius-1,radius,0,360,32,hot?ThemeHex(0xffe500):AppTheme.border);if(pressed)DrawCircleV(c,radius-3,Fade(BLACK,.32f));}
-  else{if(hot||active)DrawRectangleLinesEx((Rectangle){r.x+1,r.y+1,r.width-2,r.height-2},2,hot?ThemeHex(0xffe500):ArcadeCyan());if(pressed){DrawRectangle(r.x+3,r.y+3,r.width-6,r.height-6,Fade(BLACK,.30f));DrawLine(r.x+4,r.y+3,r.x+r.width-4,r.y+3,AppTheme.border);}}
+typedef struct {Rectangle face;float hover,press;} ButtonResponse;
+static float PointerPress(Rectangle r,bool hot,bool held){
+ bool tap=hot&&IsMouseButtonPressed(MOUSE_BUTTON_LEFT)&&IsMouseButtonReleased(MOUSE_BUTTON_LEFT);
+ return UiPress(r,held,tap);
+}
+static ButtonResponse ButtonState(Rectangle hit,bool hot,bool held){
+ return (ButtonResponse){hit,UiTween(hit,1,hot,.105f),PointerPress(hit,hot,held)};
+}
+static ButtonResponse ButtonFace(Rectangle hit,bool hot){
+ ButtonResponse state=ButtonState(hit,hot,hot&&IsMouseButtonDown(MOUSE_BUTTON_LEFT));
+ // Keep input, focus and caption layout fixed as the face yields slightly.
+ if(!uiMotion.reduced&&state.press>0){
+  if(PixelTheme())state.face.y+=roundf(state.press);
+  else{
+   float x=fminf(2,hit.width*.02f)*state.press,y=fminf(1,hit.height*.03f)*state.press;
+   state.face=(Rectangle){hit.x+x,hit.y+y,hit.width-2*x,hit.height-2*y};
+  }
  }
+ return state;
+}
+static void DrawButtonResponse(ButtonResponse state,bool active){
+ Rectangle r=state.face;
+ float hover=state.hover,press=state.press;
+ if(!active&&hover<=0&&press<=0)return;
+ if(DefaultTheme()){
+  float rim=active?.28f+.24f*hover:.52f*hover;
+  DrawRectangleRoundedLinesEx(r,Corners(r,7),10,1,Fade(AppTheme.border,rim));
+  if(press>0)DrawRectangleRounded(r,Corners(r,7),10,Fade(BLACK,.16f*press));
+ }else if(CyberTheme()){
+  Color edge=ColorLerp(AppTheme.border,CyberSecondary(),hover);
+  DrawRectangle(r.x+8,r.y+r.height-2,r.width-16,2,Fade(edge,active?1:hover));
+  if(press>0)DrawRectangleRounded(r,Corners(r,8),8,Fade(BLACK,.18f*press));
+ }else if(StrawberryTheme()){
+  float rim=active?.5f+.25f*hover:.75f*hover;
+  DrawRectangleRoundedLinesEx((Rectangle){r.x+1,r.y+1,r.width-2,r.height-2},1,20,1.3f+.7f*hover,Fade(AppTheme.border,fmaxf(rim,.9f*press)));
+  Color sheen=ColorLerp(WHITE,ThemeHex(0xc9974f),press);
+  DrawRectangleRounded((Rectangle){r.x+5,r.y+4,r.width-10,r.height-8},1,20,Fade(sheen,fmaxf(hover*.2f,.15f*press)));
+ }else if(PixelTheme()){
+  bool round=ArcadeRoundButton(r);
+  Color edge=ColorLerp(round?AppTheme.border:ArcadeCyan(),ThemeHex(0xffe500),hover);
+  if(round){
+   Vector2 c={r.x+r.width/2,r.y+r.height/2};float radius=fminf(r.width,r.height)/2-2;
+   DrawRing(c,radius-1,radius,0,360,32,Fade(edge,active?1:hover));
+   if(press>0)DrawCircleV(c,radius-3,Fade(BLACK,.32f*press));
+  }else{
+   DrawRectangleLinesEx((Rectangle){r.x+1,r.y+1,r.width-2,r.height-2},2,Fade(edge,active?1:hover));
+   if(press>0){
+    DrawRectangle(r.x+3,r.y+3,r.width-6,r.height-6,Fade(BLACK,.30f*press));
+    DrawLine(r.x+4,r.y+3,r.x+r.width-4,r.y+3,Fade(AppTheme.border,press));
+   }
+  }
+ }
+}
+static void ButtonFeedback(Rectangle r,bool hot,bool pressed,bool active){
+ DrawButtonResponse(ButtonState(r,hot,pressed),active);
 }
 static void InitBackdrop(void){
  const char* fs="#version 330 core\nin vec2 fragTexCoord;out vec4 finalColor;uniform vec2 resolution;uniform float time,style,alpha;uniform vec3 base,accent;\n"

@@ -8,9 +8,35 @@ outside Git under `local/` or isolated XDG directories.
 
 ## Current beta baseline
 
-The current source version is **0.32.0-beta.1**. Earlier 1.x–2.x labels below identify
+The current source version is **0.33.0-beta.1**. Earlier 1.x–2.x labels below identify
 historical development snapshots, not stable support guarantees. Current scope,
 known issues and release criteria are tracked in [beta status](../docs/STATUS.md).
+
+## UI feedback and reversible edits — 0.33.0-beta.1, 2026-12-26
+
+The [combined roadmap](../docs/ROADMAP.md) records the application review and
+the ten UI changes. Arch x86_64 checks used isolated preferences, synthetic
+media and a separate Xvfb server for mouse and keyboard input.
+
+| Check | Observation |
+| --- | --- |
+| Release and instrumented builds | All 32 CTest cases passed in each build, including catalog, lifecycle, motion, input and preference conflict tests. Clang ASan and UBSan covered application code with leak detection disabled. Prebuilt engine dependencies were outside that coverage. |
+| Motion | Tests reversed controls at 30% and 70%, including a slow run, and exercised rapid taps, page switches, bounded cache saturation and reduced motion. The selector uses a fixed 512-track cache. |
+| Native input | At 1280 × 800 and a 1000 × 720 window, verified the settings Undo button, general font switch, hover hints, favorite edits, Ctrl+Z, refusal of a conflicting edit, the three alternate views, motion preference changes and carousel shortcut capture. Modifier tests used a simulated Hyprland configuration. |
+| Covers and layouts | Interrupting hover changed the sampled preview while keeping the card bounds fixed. A 130 × 80 patch returned to identical pixels. A rotating set of 38 cases covered the four views, all 38 palettes and 22 languages. Twelve additional fixtures included empty and 1,000-item catalogs. This samples combinations. |
+| Localization | 658 catalog entries and 196 diagnostic routes passed source checks. Pango found zero missing glyphs across 22 locales on this host. This does not certify translations or assistive technology support. |
+| Rendering | 162 shader cases passed, the alpha mask recovered and 1,100 labels through a 1,024-entry text cache matched the reference with zero differing pixels. |
+| Idle selector | With 100 synthetic 320 × 180 previews in a hidden Graphite library, CPU time over 12 seconds was 1.08% of one logical core in normal mode and 0.50% in lightweight mode. Tracing was enabled. No renderer was launched by this fixture. |
+| Renderer | A separate 320 × 180 hidden video fixture at a 60 FPS limit with audio processing disabled ran eight effects once each. At 700 ms requested, median duration was 705.06 ms with 43 frames and a worst observed gap of 19.91 ms. This measures the internal transition, not physical display latency. |
+
+To repeat the input checks with an isolated X server, use Xvfb, xdotool and
+Pillow with XCB. Omit `--pixels` for the base input run. The optional
+`--screenshots` flag needs ImageMagick.
+
+```sh
+python3 tests/library_input.py --app build/wallpaper-lab --output local/input --pixels
+python3 tests/gallery_graphics.py --app build/wallpaper-lab --output local/gallery --matrix
+```
 
 ## Library, renderer and open-source readiness — 2026-12-26
 
