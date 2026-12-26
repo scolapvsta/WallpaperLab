@@ -61,13 +61,13 @@ static bool EditKey(int key){return IsKeyPressed(key)||IsKeyPressedRepeat(key);}
 static bool EditInput(TextEdit* e,char* s,int cap){
  int len=strlen(s);e->cursor=Clamp(e->cursor,0,len);e->anchor=Clamp(e->anchor,0,len);bool changed=false;
  bool ctrl=IsKeyDown(KEY_LEFT_CONTROL)||IsKeyDown(KEY_RIGHT_CONTROL),shift=IsKeyDown(KEY_LEFT_SHIFT)||IsKeyDown(KEY_RIGHT_SHIFT);
- if(ctrl&&IsKeyPressed(KEY_A)){e->anchor=0;e->cursor=len;}
- if(ctrl&&(IsKeyPressed(KEY_C)||IsKeyPressed(KEY_X))&&e->cursor!=e->anchor){
+ if(IsControlKeyPressed(KEY_A)){e->anchor=0;e->cursor=len;}
+ if((IsControlKeyPressed(KEY_C)||IsControlKeyPressed(KEY_X))&&e->cursor!=e->anchor){
   int lo=EditBoundary(s,fminf(e->cursor,e->anchor),0),hi=EditBoundary(s,fmaxf(e->cursor,e->anchor),0);
   char* copy=g_strndup(s+lo,hi-lo);SetClipboardText(copy);g_free(copy);
   if(IsKeyPressed(KEY_X))changed|=EditInsert(e,s,cap,"");
  }
- if(ctrl&&IsKeyPressed(KEY_V)){
+ if(IsControlKeyPressed(KEY_V)){
   const char* clipboard=GetClipboardText();
   if(clipboard&&*clipboard)changed|=EditInsert(e,s,cap,clipboard);
  }

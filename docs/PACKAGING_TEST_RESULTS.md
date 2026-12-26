@@ -15,8 +15,20 @@ desktop change or login deployment was performed in this test pass.
 | Source packaging | The revised packager exported a clean checkout of the preceding release at `c5d50e1`. Its checksum passed, 12,433 archive members passed path checks and 165 patched input comparisons matched. A separate minimal archive of the new patch queues passed 183 input comparisons. |
 | Workflow checks | The local Python contract checks passed, the workflow and issue forms parsed as YAML, and the GIF timing fixture passed with AddressSanitizer and UndefinedBehaviorSanitizer. |
 
-The clean-checkout export validates the packaging code against a known commit.
+The initial 0.32.0-beta.1 candidate at `2f17a74` passed the clean-source
+audit with 12,466 members and 185 matching patch inputs. Both SHA-256 files
+verified. Its stripped runtime passed private Web resource and renderer checks.
+The offline installer test confirmed source identity, absence of Steamworks,
+installation, upgrade with preferences and backup, integrity mode, ELF search
+paths and uninstall with retained user data. Package queries were stubbed and
+dependency libraries were supplied by an extracted Arch prefix.
+
+A packaged Xvfb run reproduced an intermittent missed Ctrl+F when Control was
+released before the end of the same event batch. The follow-up records
+modifiers at key press. The input test submits the chord without a delay.
+The hosted GIF test also needed its pinned raylib headers explicitly checked out.
+
 Repeat both packaging commands and the archive audit on the final release
-commit as described in [the release checklist](RELEASING.md). Hosted Actions
-execution, real compositor handoff and a clean pacman installation require
+commit as described in [the release checklist](RELEASING.md). Full hosted checks,
+real compositor handoff and a clean pacman installation require
 separate evidence.

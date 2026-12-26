@@ -1,5 +1,5 @@
 diff --git a/src/platforms/rcore_desktop_glfw.c b/src/platforms/rcore_desktop_glfw.c
-index 7aab39b..947ad6a 100644
+index 7aab39b..377ddaa 100644
 --- a/src/platforms/rcore_desktop_glfw.c
 +++ b/src/platforms/rcore_desktop_glfw.c
 @@ -1157,6 +1157,9 @@ void PollInputEvents(void)
@@ -12,17 +12,22 @@ index 7aab39b..947ad6a 100644
      // Register previous mouse states
      for (int i = 0; i < MAX_MOUSE_BUTTONS; i++) CORE.Input.Mouse.previousButtonState[i] = CORE.Input.Mouse.currentButtonState[i];
  
-@@ -1806,6 +1809,9 @@ static void KeyCallback(GLFWwindow *window, int key, int scancode, int action, i
+@@ -1806,6 +1809,14 @@ static void KeyCallback(GLFWwindow *window, int key, int scancode, int action, i
  
      // WARNING: GLFW could return GLFW_REPEAT, we need to consider it as 1
      // to work properly with our implementation (IsKeyDown/IsKeyUp checks)
 +    if (key >= MAX_KEYBOARD_KEYS) return;
++    if (action == GLFW_PRESS || action == GLFW_REPEAT)
++    {
++        CORE.Input.Keyboard.controlAtPress[key] = (mods & GLFW_MOD_CONTROL) != 0;
++        CORE.Input.Keyboard.shiftAtPress[key] = (mods & GLFW_MOD_SHIFT) != 0;
++    }
 +    if (action == GLFW_RELEASE && CORE.Input.Keyboard.currentKeyState[key] && !CORE.Input.Keyboard.previousKeyState[key])
 +        CORE.Input.Keyboard.tapped[key] = true;
      if (action == GLFW_RELEASE) CORE.Input.Keyboard.currentKeyState[key] = 0;
      else if(action == GLFW_PRESS) CORE.Input.Keyboard.currentKeyState[key] = 1;
      else if(action == GLFW_REPEAT) CORE.Input.Keyboard.keyRepeatInFrame[key] = 1;
-@@ -1850,6 +1856,15 @@ static void MouseButtonCallback(GLFWwindow *window, int button, int action, int
+@@ -1850,6 +1861,15 @@ static void MouseButtonCallback(GLFWwindow *window, int button, int action, int
  {
      // WARNING: GLFW could only return GLFW_PRESS (1) or GLFW_RELEASE (0) for now,
      // but future releases may add more actions (i.e. GLFW_REPEAT)
@@ -38,19 +43,34 @@ index 7aab39b..947ad6a 100644
      CORE.Input.Mouse.currentButtonState[button] = action;
      CORE.Input.Touch.currentTouchState[button] = action;
  
+diff --git a/src/raylib.h b/src/raylib.h
+index 0e3a668..429c31a 100644
+--- a/src/raylib.h
++++ b/src/raylib.h
+@@ -1172,6 +1172,8 @@ RLAPI void PlayAutomationEvent(AutomationEvent event);
+ 
+ // Input-related functions: keyboard
+ RLAPI bool IsKeyPressed(int key);                             // Check if a key has been pressed once
++RLAPI bool IsControlKeyPressed(int key);                      // Control held when this key was pressed
++RLAPI bool IsShiftKeyPressed(int key);                        // Shift held when this key was pressed
+ RLAPI bool IsKeyPressedRepeat(int key);                       // Check if a key has been pressed again
+ RLAPI bool IsKeyDown(int key);                                // Check if a key is being pressed
+ RLAPI bool IsKeyReleased(int key);                            // Check if a key has been released once
 diff --git a/src/rcore.c b/src/rcore.c
-index ba23df7..2f3936b 100644
+index ba23df7..e432e9a 100644
 --- a/src/rcore.c
 +++ b/src/rcore.c
-@@ -305,6 +305,7 @@ typedef struct CoreData {
+@@ -305,6 +305,9 @@ typedef struct CoreData {
          struct {
              int exitKey;                    // Default exit key
              char currentKeyState[MAX_KEYBOARD_KEYS];        // Registers current frame key state
++            bool controlAtPress[MAX_KEYBOARD_KEYS];
++            bool shiftAtPress[MAX_KEYBOARD_KEYS];
 +            bool tapped[MAX_KEYBOARD_KEYS];                 // Press and release in the same event batch
              char previousKeyState[MAX_KEYBOARD_KEYS];       // Registers previous frame key state
  
              // NOTE: Since key press logic involves comparing prev vs cur key state, we need to handle key repeats specially
-@@ -328,6 +329,8 @@ typedef struct CoreData {
+@@ -328,6 +331,8 @@ typedef struct CoreData {
              bool cursorOnScreen;            // Tracks if cursor is inside client area
  
              char currentButtonState[MAX_MOUSE_BUTTONS];     // Registers current mouse button state
@@ -59,7 +79,25 @@ index ba23df7..2f3936b 100644
              char previousButtonState[MAX_MOUSE_BUTTONS];    // Registers previous mouse button state
              Vector2 currentWheelMove;       // Registers current mouse wheel variation
              Vector2 previousWheelMove;      // Registers previous mouse wheel variation
-@@ -3122,7 +3125,7 @@ bool IsKeyPressed(int key)
+@@ -3114,6 +3119,17 @@ void PlayAutomationEvent(AutomationEvent event)
+ // Module Functions Definition: Input Handling: Keyboard
+ //----------------------------------------------------------------------------------
+ 
++// A complete shortcut can arrive in one poll, after which IsKeyDown is false.
++bool IsControlKeyPressed(int key)
++{
++    return IsKeyPressed(key) && CORE.Input.Keyboard.controlAtPress[key];
++}
++
++bool IsShiftKeyPressed(int key)
++{
++    return IsKeyPressed(key) && CORE.Input.Keyboard.shiftAtPress[key];
++}
++
+ // Check if a key has been pressed once
+ bool IsKeyPressed(int key)
+ {
+@@ -3122,7 +3138,7 @@ bool IsKeyPressed(int key)
  
      if ((key > 0) && (key < MAX_KEYBOARD_KEYS))
      {
@@ -68,7 +106,7 @@ index ba23df7..2f3936b 100644
      }
  
      return pressed;
-@@ -3161,7 +3164,7 @@ bool IsKeyReleased(int key)
+@@ -3161,7 +3177,7 @@ bool IsKeyReleased(int key)
  
      if ((key > 0) && (key < MAX_KEYBOARD_KEYS))
      {
@@ -77,7 +115,7 @@ index ba23df7..2f3936b 100644
      }
  
      return released;
-@@ -3337,7 +3340,7 @@ bool IsMouseButtonPressed(int button)
+@@ -3337,7 +3353,7 @@ bool IsMouseButtonPressed(int button)
  {
      bool pressed = false;
  
@@ -86,7 +124,7 @@ index ba23df7..2f3936b 100644
  
      // Map touches to mouse buttons checking
      if ((CORE.Input.Touch.currentTouchState[button] == 1) && (CORE.Input.Touch.previousTouchState[button] == 0)) pressed = true;
-@@ -3363,7 +3366,7 @@ bool IsMouseButtonReleased(int button)
+@@ -3363,7 +3379,7 @@ bool IsMouseButtonReleased(int button)
  {
      bool released = false;
  

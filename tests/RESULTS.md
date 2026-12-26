@@ -28,6 +28,7 @@ shortcut or real autostart entry was changed.
 | Accessibility | Pango bidirectional editing, grapheme selection, focus and press cancellation passed. The preference tests cover 1,064 foreground/background cases on opaque surfaces. There was no screen-reader certification, native-speaker review or contrast guarantee over user artwork. |
 | Graphics | Five scales/limits each for Web and video preserved all four corner colors. Two Web policy fixtures loaded local CSS, JavaScript and JSON with Unicode and spaces. CSP enforcement and the HTTPS/WSS opt-in were verified without network traffic. Four login still sizes passed. |
 | Storage | Local import, deduplication, source preservation, path changes, owner-only JSON and hook logs, and helper timeout/output limits passed. |
+| Xvfb graphics | 162 shader cases passed. The compositor restored the alpha mask. Rendering 1,100 labels through a 1,024-entry cache matched the reference with zero differing pixels. |
 | Optional integrations | Private D-Bus media, mocked awww/upgrade handoff, Caelestia palette generation and fixture-based login deployment passed. No live Steam download, real PAM, cold boot, physical hotplug, suspend or vendor-driver matrix was exercised. |
 
 See [renderer and idle measurements](../docs/RENDERER_AND_IDLE_CHECKS.md) and

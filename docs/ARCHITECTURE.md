@@ -10,8 +10,8 @@ Explicit Stop clears only matching, owned output assignments. Native renderer
 handoff clears the previous owned awww assignment after readiness.
 
 The Caelestia hook importer accepts a restricted awww command grammar and stores
-its optional trailing shell hook separately. Only that explicitly imported hook
-runs through a shell, with the media path passed as a positional argument. Native
+its optional trailing shell hook separately. Import and migration both leave it
+disabled. The user must enable the reviewed command before it runs through a shell, with the media path passed as a positional argument. Native
 previews, videos and Workshop projects retain the embedded engine path.
 
 For awww images, optional colour integration invokes `caelestia_cli.py` using

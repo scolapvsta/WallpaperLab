@@ -30,6 +30,7 @@ jobs:
           done
       - name: Check GIF timing with sanitizers
         run: |
+          git submodule update --init --depth 1 vendor/raylib
           cc -std=gnu11 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Isrc tests/gif_test.c src/gif.c -lm -o "$RUNNER_TEMP/gif-test"
           "$RUNNER_TEMP/gif-test"
 

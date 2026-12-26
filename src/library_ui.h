@@ -936,7 +936,7 @@ int selector_main(int argc,char**argv){
         }
         int scope=page+8*settingsTab+128*settingsOpen+256*displayPopup+512*(deleteIndex>=0)+1024*(animationCustomize!=0)+2048*switcherPreview+4096*transitionPreview+8192*lab_login_review();
         ControlBegin((ControlFrame){
-            .scope=scope,.tab=tab?(IsKeyDown(KEY_LEFT_SHIFT)||IsKeyDown(KEY_RIGHT_SHIFT)?-1:1):0,
+            .scope=scope,.tab=tab?(IsShiftKeyPressed(KEY_TAB)?-1:1):0,
             .press=IsMouseButtonPressed(MOUSE_BUTTON_LEFT),.release=IsMouseButtonReleased(MOUSE_BUTTON_LEFT),
             .activate=!textActive&&!recordingKey&&choiceOpen<0&&(IsKeyPressed(KEY_ENTER)||IsKeyPressed(KEY_KP_ENTER)||IsKeyPressed(KEY_SPACE)),
             .cancel=IsKeyPressed(KEY_ESCAPE)||!IsWindowFocused()
@@ -948,9 +948,9 @@ int selector_main(int argc,char**argv){
         if(escape&&(transitionPreview||switcherPreview||animationCustomize)){if(choiceOpen>=0)choiceOpen=-1;else{transitionPreview=switcherPreview=false;animationCustomize=0;}escape=false;}
         if(escape&&page==5&&(loginSearching||loginEditing>=0||loginPresetEditing)){loginSearching=false;loginEditing=-1;loginPresetEditing=false;escape=false;}
         if(escape){if(choiceOpen>=0)choiceOpen=-1;else if(creatorEdit>=0)creatorEdit=-1;else if(wsAuthorEditing)wsAuthorEditing=false;else if(placementAxis>=0)placementAxis=-1;else if(recordingKey)SetRecording(false);else if(deleteIndex>=0)deleteIndex=-1;else if(displayPopup){displayPopup=false;displayDragging=-1;}else if(settingsOpen&&choiceOpen>=0)choiceOpen=-1;else if(settingsOpen)settingsOpen=false;else if(isSearching)isSearching=false;else if(detailOpen)detailOpen=false;else if(page==3&&wsSelected>=0)wsSelected=-1;else if(page!=0)ChangePage(0);}
-        if(page==5&&!loginTab&&!inputBlocked&&(IsKeyDown(KEY_LEFT_CONTROL)||IsKeyDown(KEY_RIGHT_CONTROL))&&IsKeyPressed(KEY_L)){loginSearching=true;loginEditing=-1;choiceOpen=-1;EditFocus(&loginSearchEdit,loginSearch,true);}
+        if(page==5&&!loginTab&&!inputBlocked&&IsControlKeyPressed(KEY_L)){loginSearching=true;loginEditing=-1;choiceOpen=-1;EditFocus(&loginSearchEdit,loginSearch,true);}
         if(recordingKey)RecordShortcut();
-        else if(!inputBlocked&&!ManagementPage()&&(IsKeyDown(KEY_LEFT_CONTROL)||IsKeyDown(KEY_RIGHT_CONTROL))&&IsKeyPressed(KEY_L)){FocusSearch(true);creatorEdit=-1;wsAuthorEditing=false;}
+        else if(!inputBlocked&&!ManagementPage()&&IsControlKeyPressed(KEY_L)){FocusSearch(true);creatorEdit=-1;wsAuthorEditing=false;}
         else if(isSearching&&!inputBlocked&&!ManagementPage()){SearchInput();if(page==3&&IsKeyPressed(KEY_ENTER))WorkshopSearch(1);}
         else if(!inputBlocked&&!ManagementPage()){
             if(IsKeyPressed(KEY_SLASH))FocusSearch(false);

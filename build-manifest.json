@@ -44,7 +44,7 @@
     "patches/engine-readiness-media.patch": "19d65c81e15b218001020aaf1f876b8cf4576a97a94f46beb0903f4909a3e998",
     "patches/engine-web-isolation.patch": "320be60b13292c6e2abf25570112fef76aa3fb8bc1fbd0b996bd00b62dd29a28",
     "patches/raylib-idle-wait.patch": "1c8a8a7fef399a38ad4c242550108546bc9af8372df5368bc940d6359b2e84fa",
-    "patches/raylib-input-edges.patch": "c4a03964b8b648bfc5979925c96faa97a1d962a4b5fca8e2841bc0ded94c8a23"
+    "patches/raylib-input-edges.patch": "d60e3f16e7afd01e7e119bf80540517b9f3b5e23ea54b2364ba092039305747c"
   },
   "runtime": "single application executable plus separately built engine shared library",
   "portable_dependencies": "local development prefix, not committed",

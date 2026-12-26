@@ -28,7 +28,7 @@ static void SettingsNavigation(Rectangle area,const char** tabs){
     Rectangle field={area.x,area.y,area.width,34};
     bool hot=Hot(field,true);
     if(IsMouseButtonPressed(MOUSE_BUTTON_LEFT)&&!hot)settingsSearching=false;
-    if(ControlActivated(field,hot,true)||((IsKeyDown(KEY_LEFT_CONTROL)||IsKeyDown(KEY_RIGHT_CONTROL))&&IsKeyPressed(KEY_F))){
+    if(ControlActivated(field,hot,true)||(IsControlKeyPressed(KEY_F))){
         settingsSearching=true;EditFocus(&settingsSearchEdit,settingsQuery,true);
     }
     if(settingsSearching)EditInput(&settingsSearchEdit,settingsQuery,sizeof(settingsQuery));

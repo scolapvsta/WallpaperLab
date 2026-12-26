@@ -78,7 +78,7 @@ def check(app, root):
         wait_for(lambda: read('ui')['selection']==9)
         click(read()['header']['settings'])
         wait_for(lambda: read('ui')['settings'])
-        event('key','ctrl+f')
+        event('key','--delay','0','ctrl+f')
         time.sleep(.25)
         event('type','--delay',60,'Cinema')
         wait_for(lambda: read()['settings_tabs'][4]==[0,0] and read()['settings_tabs'][3][0]>0)
