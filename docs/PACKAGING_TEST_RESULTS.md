@@ -28,6 +28,17 @@ released before the end of the same event batch. The follow-up records
 modifiers at key press. The input test submits the chord without a delay.
 The hosted GIF test also needed its pinned raylib headers explicitly checked out.
 
+At `2be385e`, the corrected candidate passed both checksum checks and all
+seven offline installer checks. Its 12,466 source archive entries passed path
+validation and 186 patch inputs matched. The packaged Xvfb test passed Ctrl+F,
+and the hosted contract job passed. The installed binary also passed the
+private Web resource, renderer readiness and media metadata checks. In a
+private Sway session, rejecting a corrupt MP4 preserved the running video.
+
+The clean Arch build exposed an undeclared build dependency on GLM headers.
+The source build instructions and the Arch CI container now request `glm`.
+This header-only dependency is not required by the binary installer.
+
 Repeat both packaging commands and the archive audit on the final release
 commit as described in [the release checklist](RELEASING.md). Full hosted checks,
 real compositor handoff and a clean pacman installation require

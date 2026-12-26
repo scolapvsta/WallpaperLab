@@ -18,6 +18,34 @@ def check(app, root):
     env.update({f'XDG_{key}_HOME': str(root / key.lower()) for key in ('CONFIG', 'STATE', 'CACHE', 'DATA')})
     env.update(HOME=str(root), WALLPAPER_LAB_UI_STATE=str(root / 'ui'),
                WALLPAPER_LAB_LIBRARY=str(root / 'library'), WALLPAPER_LAB_UI_READ_ONLY='1')
+    # Exercise shortcut persistence without touching a compositor or real launcher.
+    (root / '.local/bin').mkdir(parents=True)
+    (root / '.local/bin/wallpaper-lab').touch()
+    (config.parent / 'hypr').mkdir()
+    (config.parent / 'hypr/hyprland.lua').touch()
+    (config / 'shortcut.json').write_text(json.dumps(dict(combo='CTRL+Tab',enabled=True)))
+    fake=root / '.local/bin/hyprctl'
+    fake.write_text("""#!/usr/bin/env python3
+import json, os, sys
+from pathlib import Path
+cfg = Path(os.environ['XDG_CONFIG_HOME'])/'wallpaper-lab/shortcut.lua'
+if sys.argv[1]=='systeminfo': print('configProvider: lua')
+elif sys.argv[1]=='binds':
+    combo=cfg.read_text().split('hl.bind("')[1].split('"')[0] if cfg.exists() else 'CTRL+Tab'
+    *mods,key=combo.split('+')
+    bits={'SUPER':64, 'CTRL':4, 'ALT':8, 'SHIFT':1}
+    name='Wallpaper Lab carousel'
+    binds=[dict(key=key, modmask=sum(bits[m] for m in mods), description=name)]
+    for mod in mods:
+        for side in ['_L','_R']:
+            button=('Control' if mod=='CTRL' else mod.title())+side
+            binds.append(dict(key=button, description=name+' release '+button, release=True, non_consuming=True))
+    print(json.dumps(binds))
+elif sys.argv[1] in ('reload','eval'): print('ok')
+else: print('[]')
+""")
+    fake.chmod(0o755)
+    env['PATH']=str(fake.parent)+os.pathsep+env['PATH']
     for i in range(10):
         project = root / 'library' / str(1000+i)
         project.mkdir(parents=True)
@@ -84,7 +112,26 @@ def check(app, root):
         wait_for(lambda: read()['settings_tabs'][4]==[0,0] and read()['settings_tabs'][3][0]>0)
         event('key','Escape')
         wait_for(lambda: read()['settings_tabs'][4][0]>0)
-        print('PASS small window, arrows, localized settings search and reset')
+        print('PASS small window, arrows, localized settings search and reset',flush=True)
+        click(read()['settings_tabs'][2])
+        wait_for(lambda: read('ui.style')['settings_tab']==2 and read()['shortcut'][0]>0)
+
+        def record(keys, expected, virtual=False):
+            click(read()['shortcut'])
+            wait_for(lambda: read('ui')['recording'])
+            if virtual:
+                click(read()['shortcut_super'])
+            event('key','--delay','0',keys)
+            wait_for(lambda: not read('ui')['recording'])
+            assert read('config/wallpaper-lab/shortcut.json')=={'combo':expected,'enabled':True},keys
+            print('PASS carousel',keys,expected,flush=True)
+
+        record('Super_L+Tab','SUPER+Tab')
+        record('Super_R+Shift_L+F7','SUPER+SHIFT+F7')
+        record('Super_L+Alt_L+w','SUPER+ALT+W')
+        record('ctrl+Tab','CTRL+Tab')
+        record('Escape','CTRL+Tab',True)
+        record('Tab','SUPER+Tab',True)
 
 
 if __name__=='__main__':

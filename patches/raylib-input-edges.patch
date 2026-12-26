@@ -1,5 +1,5 @@
 diff --git a/src/platforms/rcore_desktop_glfw.c b/src/platforms/rcore_desktop_glfw.c
-index 7aab39b..377ddaa 100644
+index 7aab39b..1a6b93d 100644
 --- a/src/platforms/rcore_desktop_glfw.c
 +++ b/src/platforms/rcore_desktop_glfw.c
 @@ -1157,6 +1157,9 @@ void PollInputEvents(void)
@@ -27,7 +27,18 @@ index 7aab39b..377ddaa 100644
      if (action == GLFW_RELEASE) CORE.Input.Keyboard.currentKeyState[key] = 0;
      else if(action == GLFW_PRESS) CORE.Input.Keyboard.currentKeyState[key] = 1;
      else if(action == GLFW_REPEAT) CORE.Input.Keyboard.keyRepeatInFrame[key] = 1;
-@@ -1850,6 +1861,15 @@ static void MouseButtonCallback(GLFWwindow *window, int button, int action, int
+@@ -1819,6 +1830,10 @@ static void KeyCallback(GLFWwindow *window, int key, int scancode, int action, i
+     {
+         // Add character to the queue
+         CORE.Input.Keyboard.keyPressedQueue[CORE.Input.Keyboard.keyPressedQueueCount] = key;
++        CORE.Input.Keyboard.modifierQueue[CORE.Input.Keyboard.keyPressedQueueCount] = (KeyModifiers){
++            (mods & GLFW_MOD_SUPER) != 0, (mods & GLFW_MOD_CONTROL) != 0,
++            (mods & GLFW_MOD_ALT) != 0, (mods & GLFW_MOD_SHIFT) != 0
++        };
+         CORE.Input.Keyboard.keyPressedQueueCount++;
+     }
+ 
+@@ -1850,6 +1865,15 @@ static void MouseButtonCallback(GLFWwindow *window, int button, int action, int
  {
      // WARNING: GLFW could only return GLFW_PRESS (1) or GLFW_RELEASE (0) for now,
      // but future releases may add more actions (i.e. GLFW_REPEAT)
@@ -44,10 +55,10 @@ index 7aab39b..377ddaa 100644
      CORE.Input.Touch.currentTouchState[button] = action;
  
 diff --git a/src/raylib.h b/src/raylib.h
-index 0e3a668..429c31a 100644
+index 0e3a668..b409ab4 100644
 --- a/src/raylib.h
 +++ b/src/raylib.h
-@@ -1172,6 +1172,8 @@ RLAPI void PlayAutomationEvent(AutomationEvent event);
+@@ -1172,10 +1172,14 @@ RLAPI void PlayAutomationEvent(AutomationEvent event);
  
  // Input-related functions: keyboard
  RLAPI bool IsKeyPressed(int key);                             // Check if a key has been pressed once
@@ -56,11 +67,17 @@ index 0e3a668..429c31a 100644
  RLAPI bool IsKeyPressedRepeat(int key);                       // Check if a key has been pressed again
  RLAPI bool IsKeyDown(int key);                                // Check if a key is being pressed
  RLAPI bool IsKeyReleased(int key);                            // Check if a key has been released once
+ RLAPI bool IsKeyUp(int key);                                  // Check if a key is NOT being pressed
++typedef struct KeyModifiers { bool super, control, alt, shift; } KeyModifiers;
++RLAPI int GetKeyPressedWithModifiers(KeyModifiers *modifiers); // Dequeue a key and its modifiers at press time
+ RLAPI int GetKeyPressed(void);                                // Get key pressed (keycode), call it multiple times for keys queued, returns 0 when the queue is empty
+ RLAPI int GetCharPressed(void);                               // Get char pressed (unicode), call it multiple times for chars queued, returns 0 when the queue is empty
+ RLAPI void SetExitKey(int key);                               // Set a custom key to exit program (default is ESC)
 diff --git a/src/rcore.c b/src/rcore.c
-index ba23df7..e432e9a 100644
+index ba23df7..f59b823 100644
 --- a/src/rcore.c
 +++ b/src/rcore.c
-@@ -305,6 +305,9 @@ typedef struct CoreData {
+@@ -305,11 +305,15 @@ typedef struct CoreData {
          struct {
              int exitKey;                    // Default exit key
              char currentKeyState[MAX_KEYBOARD_KEYS];        // Registers current frame key state
@@ -70,7 +87,13 @@ index ba23df7..e432e9a 100644
              char previousKeyState[MAX_KEYBOARD_KEYS];       // Registers previous frame key state
  
              // NOTE: Since key press logic involves comparing prev vs cur key state, we need to handle key repeats specially
-@@ -328,6 +331,8 @@ typedef struct CoreData {
+             char keyRepeatInFrame[MAX_KEYBOARD_KEYS];       // Registers key repeats for current frame
+ 
++            KeyModifiers modifierQueue[MAX_KEY_PRESSED_QUEUE];
+             int keyPressedQueue[MAX_KEY_PRESSED_QUEUE];     // Input keys queue
+             int keyPressedQueueCount;       // Input keys queue count
+ 
+@@ -328,6 +332,8 @@ typedef struct CoreData {
              bool cursorOnScreen;            // Tracks if cursor is inside client area
  
              char currentButtonState[MAX_MOUSE_BUTTONS];     // Registers current mouse button state
@@ -79,7 +102,15 @@ index ba23df7..e432e9a 100644
              char previousButtonState[MAX_MOUSE_BUTTONS];    // Registers previous mouse button state
              Vector2 currentWheelMove;       // Registers current mouse wheel variation
              Vector2 previousWheelMove;      // Registers previous mouse wheel variation
-@@ -3114,6 +3119,17 @@ void PlayAutomationEvent(AutomationEvent event)
+@@ -3052,6 +3058,7 @@ void PlayAutomationEvent(AutomationEvent event)
+                     if (CORE.Input.Keyboard.keyPressedQueueCount < MAX_KEY_PRESSED_QUEUE)
+                     {
+                         // Add character to the queue
++                        CORE.Input.Keyboard.modifierQueue[CORE.Input.Keyboard.keyPressedQueueCount] = (KeyModifiers){ 0 };
+                         CORE.Input.Keyboard.keyPressedQueue[CORE.Input.Keyboard.keyPressedQueueCount] = event.params[0];
+                         CORE.Input.Keyboard.keyPressedQueueCount++;
+                     }
+@@ -3114,6 +3121,17 @@ void PlayAutomationEvent(AutomationEvent event)
  // Module Functions Definition: Input Handling: Keyboard
  //----------------------------------------------------------------------------------
  
@@ -97,7 +128,7 @@ index ba23df7..e432e9a 100644
  // Check if a key has been pressed once
  bool IsKeyPressed(int key)
  {
-@@ -3122,7 +3138,7 @@ bool IsKeyPressed(int key)
+@@ -3122,7 +3140,7 @@ bool IsKeyPressed(int key)
  
      if ((key > 0) && (key < MAX_KEYBOARD_KEYS))
      {
@@ -106,7 +137,7 @@ index ba23df7..e432e9a 100644
      }
  
      return pressed;
-@@ -3161,7 +3177,7 @@ bool IsKeyReleased(int key)
+@@ -3161,7 +3179,7 @@ bool IsKeyReleased(int key)
  
      if ((key > 0) && (key < MAX_KEYBOARD_KEYS))
      {
@@ -115,7 +146,35 @@ index ba23df7..e432e9a 100644
      }
  
      return released;
-@@ -3337,7 +3353,7 @@ bool IsMouseButtonPressed(int button)
+@@ -3182,17 +3200,27 @@ bool IsKeyUp(int key)
+ 
+ // Get the last key pressed
+ int GetKeyPressed(void)
++{
++    return GetKeyPressedWithModifiers(NULL);
++}
++
++int GetKeyPressedWithModifiers(KeyModifiers *modifiers)
+ {
+     int value = 0;
++    if (modifiers) *modifiers = (KeyModifiers){ 0 };
+ 
+     if (CORE.Input.Keyboard.keyPressedQueueCount > 0)
+     {
+         // Get character from the queue head
+         value = CORE.Input.Keyboard.keyPressedQueue[0];
++        if (modifiers) *modifiers = CORE.Input.Keyboard.modifierQueue[0];
+ 
+         // Shift elements 1 step toward the head
+         for (int i = 0; i < (CORE.Input.Keyboard.keyPressedQueueCount - 1); i++)
++        {
+             CORE.Input.Keyboard.keyPressedQueue[i] = CORE.Input.Keyboard.keyPressedQueue[i + 1];
++            CORE.Input.Keyboard.modifierQueue[i] = CORE.Input.Keyboard.modifierQueue[i + 1];
++        }
+ 
+         // Reset last character in the queue
+         CORE.Input.Keyboard.keyPressedQueue[CORE.Input.Keyboard.keyPressedQueueCount - 1] = 0;
+@@ -3337,7 +3365,7 @@ bool IsMouseButtonPressed(int button)
  {
      bool pressed = false;
  
@@ -124,7 +183,7 @@ index ba23df7..e432e9a 100644
  
      // Map touches to mouse buttons checking
      if ((CORE.Input.Touch.currentTouchState[button] == 1) && (CORE.Input.Touch.previousTouchState[button] == 0)) pressed = true;
-@@ -3363,7 +3379,7 @@ bool IsMouseButtonReleased(int button)
+@@ -3363,7 +3391,7 @@ bool IsMouseButtonReleased(int button)
  {
      bool released = false;
  

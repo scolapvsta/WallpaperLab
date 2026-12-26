@@ -264,7 +264,10 @@ static void Cover(Texture2D t,Rectangle r,bool contain){
     }
 }
 #include "gallery_ui.h"
+static Rectangle shortcutSuper;
+static bool includeSuper;
 static void SetRecording(bool enabled){
+    includeSuper=false;
     if(enabled){if(lab_record_shortcut(1))recordingKey=true;}
     else {lab_record_shortcut(0);recordingKey=false;}
 }
@@ -283,12 +286,17 @@ static const char* KeyName(int key){
     switch(key){case KEY_TAB:return "Tab";case KEY_SPACE:return "space";case KEY_RIGHT:return "Right";case KEY_LEFT:return "Left";case KEY_UP:return "Up";case KEY_DOWN:return "Down";case KEY_PAGE_UP:return "Page_Up";case KEY_PAGE_DOWN:return "Page_Down";case KEY_HOME:return "Home";case KEY_END:return "End";default:return NULL;}
 }
 static void RecordShortcut(void){
-    int key;while((key=GetKeyPressed())>0){
+    KeyModifiers mods;
+    int key;
+    while((key=GetKeyPressedWithModifiers(&mods))>0){
         if(key==KEY_ESCAPE){SetRecording(false);return;}
         const char* name=KeyName(key);if(!name)continue;
-        int mods=(IsKeyDown(KEY_LEFT_SUPER)||IsKeyDown(KEY_RIGHT_SUPER)?64:0)|(IsKeyDown(KEY_LEFT_CONTROL)||IsKeyDown(KEY_RIGHT_CONTROL)?4:0)|(IsKeyDown(KEY_LEFT_ALT)||IsKeyDown(KEY_RIGHT_ALT)?8:0)|(IsKeyDown(KEY_LEFT_SHIFT)||IsKeyDown(KEY_RIGHT_SHIFT)?1:0);
-        if(!mods){snprintf(notice,sizeof(notice),"Usa Ctrl, Alt, Shift o Super con un tasto.");continue;}
-        char combo[128]="";if(mods&64)strcat(combo,"SUPER+");if(mods&4)strcat(combo,"CTRL+");if(mods&8)strcat(combo,"ALT+");if(mods&1)strcat(combo,"SHIFT+");strcat(combo,name);
+        if(!includeSuper&&!mods.super&&!mods.control&&!mods.alt&&!mods.shift){
+            snprintf(notice,sizeof(notice),"Usa Ctrl, Alt, Shift o Super con un tasto.");continue;
+        }
+        char combo[128];
+        snprintf(combo,sizeof(combo),"%s%s%s%s%s",includeSuper||mods.super?"SUPER+":"",
+            mods.control?"CTRL+":"",mods.alt?"ALT+":"",mods.shift?"SHIFT+":"",name);
         SetRecording(false);if(lab_set_shortcut(combo,1))snprintf(notice,sizeof(notice),"Shortcut attivo: %s",lab_shortcut());
         return;
     }
@@ -535,12 +543,19 @@ static int PageFooter(Rectangle area,int current,int pages,bool busy){
 }
 static float CompactGlyphWidth(const char* label){return UiMeasure(label,15)+54;}
 static float ShortcutInline(float x,float y,float available){
-    const char* label=lab_tr(recordingKey?lab_tr("Inserisci shortcut"):lab_tr("Shortcut"));float width=CompactGlyphWidth(label);
+    const char* label=recordingKey?lab_tr("Inserisci shortcut"):lab_tr("Shortcut");
+    float width=fminf(CompactGlyphWidth(label),available-86);
     shortcutControl=(Rectangle){x,y,width,36};Color old=AppTheme.border;if(recordingKey)AppTheme.border=(Color){113,223,158,255};
     if(recordingKey)ThemePanel((Rectangle){x,y,width,36},.22f,8,(Color){26,89,55,255});
     if(GlyphButton((Rectangle){x,y,width,36},UI_KEY,recordingKey,!applying,label)){SetRecording(!recordingKey);isSearching=false;notice[0]=0;}
     if(recordingKey){DrawRectangleRoundedLinesEx((Rectangle){x,y,width,36},.22f,8,1.5f,AppTheme.border);}
-    AppTheme.border=old;TextLines(lab_shortcut(),x+width+12,y+9,fmaxf(40,available-width-12),14,2,muted);return width;
+    AppTheme.border=old;
+    shortcutSuper=(Rectangle){x+width+8,y,78,36};
+    if(recordingKey){
+        // A compositor may consume Super before it reaches the application.
+        if(Button(shortcutSuper,"Super",includeSuper,true))includeSuper=!includeSuper;
+    }else TextLines(lab_shortcut(),x+width+12,y+9,fmaxf(40,available-width-12),14,2,muted);
+    return width;
 }
 static void SwitcherBar(int sw){
     int y=178,w=(sw-326)/2;
@@ -825,7 +840,8 @@ static void CustomizationGeometry(FILE* f){
     for(int n=0;n<CHOICE_COUNT;n++)if(choiceControls[n].width>0){fprintf(f,"%s\"%d\":{\"control\":[%.1f,%.1f],\"options\":",choiceComma?",":"",n,choiceControls[n].x+choiceControls[n].width/2,choiceControls[n].y+choiceControls[n].height/2);GeometryCenters(f,choiceRows[n],choiceCounts[n]);fprintf(f,",\"kind\":\"%s\",\"value\":%d}",choiceToggle[n]?"toggle":"dropdown",choiceToggleValue[n]);choiceComma=true;}
     fprintf(f,"},\"header\":{");Rectangle rects[]={headerFilter,headerMoon,headerRefresh,headerDisplay,headerSettings,headerLibrary,headerCarousel,headerWorkshop,headerImport,headerIntegrations};const char* names[]={"filter","moon","refresh","display","settings","library","carousel","workshop","import","integrations"};
     for(int i=0;i<10;i++)fprintf(f,"%s\"%s\":[%.1f,%.1f]",i?",":"",names[i],rects[i].x+rects[i].width/2,rects[i].y+rects[i].height/2);
-    fprintf(f,"},\"shortcut\":[%.1f,%.1f],\"settings_tabs\":",shortcutControl.x+shortcutControl.width/2,shortcutControl.y+shortcutControl.height/2);GeometryCenters(f,settingsTabs,9);fprintf(f,",\"integration_tabs\":");GeometryCenters(f,integrationTabs,2);
+    fprintf(f,"},\"shortcut_super\":[%.1f,%.1f],",shortcutSuper.x+shortcutSuper.width/2,shortcutSuper.y+18);
+    fprintf(f,"\"shortcut\":[%.1f,%.1f],\"settings_tabs\":",shortcutControl.x+shortcutControl.width/2,shortcutControl.y+shortcutControl.height/2);GeometryCenters(f,settingsTabs,9);fprintf(f,",\"integration_tabs\":");GeometryCenters(f,integrationTabs,2);
     fprintf(f,",\"preview_rect\":[%.1f,%.1f,%.1f,%.1f],\"library_cards\":[",inspectorPreviewRect.x,inspectorPreviewRect.y,inspectorPreviewRect.width,inspectorPreviewRect.height);for(int n=0;n<wallpaper_count;n++){Rectangle r=libraryCards[n];fprintf(f,"%s[%.1f,%.1f,%.1f,%.1f]",n?",":"",r.x,r.y,r.width,r.height);}fprintf(f,"]");
     fprintf(f,",\"library_view\":%d,\"library_apply\":[%.1f,%.1f],\"library_hero\":[%.1f,%.1f,%.1f,%.1f],\"view_buttons\":",lab_option("library_view"),libraryApply.x+libraryApply.width/2,libraryApply.y+20,libraryHero.x,libraryHero.y,libraryHero.width,libraryHero.height);
     GeometryCenters(f,libraryViewButtons,4);

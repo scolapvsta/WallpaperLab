@@ -31,6 +31,19 @@ shortcut or real autostart entry was changed.
 | Xvfb graphics | 162 shader cases passed. The compositor restored the alpha mask. Rendering 1,100 labels through a 1,024-entry cache matched the reference with zero differing pixels. |
 | Optional integrations | Private D-Bus media, mocked awww/upgrade handoff, Caelestia palette generation and fixture-based login deployment passed. No live Steam download, real PAM, cold boot, physical hotplug, suspend or vendor-driver matrix was exercised. |
 
+The packaged app on a private 640 × 360 headless Sway output with a simulated
+monitor list retained its original PID and red video after rejecting a corrupt
+MP4. Changing to a blue video, stopping and restoring also passed. Center pixels
+sampled from the compositor were (254, 0, 0), (0, 0, 255) and (0, 0, 255).
+This covers the earlier corrupt-video failure on a single virtual display.
+
+The carousel recorder previously stayed open after a rapid Super+Tab from a
+Ctrl+Tab configuration. After queuing modifier states with each key, Xvfb
+input with a simulated Hyprland configuration verified left Super+Tab, right
+Super+Shift+F7, Super+Alt+W, Ctrl+Tab, cancellation and composing Super+Tab with the on-screen
+Super button. These tests cover recording and persistence. They do not claim
+that every desktop forwards reserved combinations.
+
 See [renderer and idle measurements](../docs/RENDERER_AND_IDLE_CHECKS.md) and
 [installer checks](../docs/PACKAGING_TEST_RESULTS.md). The unresolved compositor
 teardown report and remaining release checks are in [Status](../docs/STATUS.md).

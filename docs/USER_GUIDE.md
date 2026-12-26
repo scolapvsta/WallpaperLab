@@ -333,7 +333,13 @@ wallpaper. An accent outline follows the selection. Grid supports hover
 selection and click confirmation. Other layouts
 allow click confirmation without moving their strips on hover.
 
-The shortcut is configured explicitly in the app. On Hyprland, activation checks
+Choose **Shortcut** in the carousel toolbar or its settings and press the
+combination. If the desktop intercepts the Super key, click **Super** in the
+recorder and then press the remaining keys. For example, click **Super** and
+press Tab to record Super+Tab. Click the button again to deselect it or press
+Esc to cancel and keep the previous binding.
+
+On Hyprland, activation checks
 conflicts, backs up configuration and manages an app-specific include/binding.
 Disabling removes the managed binding; the reusable include remains. Releasing
 a modifier confirms the selection by default; Esc cancels. Beside the shortcut
