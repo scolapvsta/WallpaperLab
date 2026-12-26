@@ -6,7 +6,13 @@ Animated wallpapers, a native Steam Workshop browser, and a customizable desktop
 carousel for **Arch Linux x86_64**. One application combines a raylib interface
 with the linux-wallpaperengine renderer. GPL-3.0.
 
-**Current version: 0.31.1-beta.1 — open beta, not a stable 1.0 release.**
+**Source version 0.32.0-beta.1** · Development beta for Arch Linux.
+
+Open **Settings → Appearance → Library view** to choose Classic, Gallery,
+Cinema or Studio. Classic keeps one-click application. In the new views you
+can compare thumbnails and select a monitor before applying a wallpaper.
+Use Ctrl+F in Settings to find sections. [Controls and privacy](docs/USER_GUIDE.md#library-and-displays)
+cover the new defaults for Web resources, media metadata and audio capture.
 
 Browse landscape covers in the [redesigned library](docs/USER_GUIDE.md#search-and-navigation),
 preview colors in [Appearance](docs/THEMES.md) and switch favorites in all four
@@ -36,6 +42,10 @@ release is now classified as a legacy experimental prerelease; it is not the
 recommended installer and does not contain the current features.
 
 ## Download and install
+
+The links below point to the earlier published **0.31.1-beta.1**. It does
+not include the fixes or library views in this branch. For this revision,
+follow [Build from source](#build-from-source) using the branch you are reviewing.
 
 [**Download the Arch Linux beta installer**](https://github.com/scolapvsta/WallpaperLab/releases/download/v0.31.1-beta.1/Wallpaper-Lab-0.31.1-beta.1-Arch-x86_64.run)
  · [Release notes and checksums](https://github.com/scolapvsta/WallpaperLab/releases/tag/v0.31.1-beta.1)
@@ -120,7 +130,7 @@ configures greetd with a dedicated Hyprland session. greetd handles PAM and star
 the selected desktop; Wallpaper Lab draws and controls the login screen directly.
 The desktop launcher does not have to run. No SDDM, QML or frame-file bridge is used.
 This is an experimental, opt-in beta feature: read the [setup, recovery and limitations](docs/LOGIN_SCREEN.md)
-before activation. A successful desktop preview is not evidence of a successful
+before activation. Provision the matching [trusted login component](docs/LOGIN_SCREEN.md#install-the-trusted-login-component) separately. A successful desktop preview is not evidence of a successful
 cold boot. A reported Hyprland/Aquamarine crash during greeter teardown remains
 under investigation; see [known issues](docs/STATUS.md#known-issues-and-limits).
 
@@ -136,7 +146,7 @@ personal paths/account data and do not upload private wallpapers.
 ```sh
 git clone --recurse-submodules https://github.com/scolapvsta/WallpaperLab.git
 cd WallpaperLab
-sudo pacman -S --needed base-devel cmake ninja git python pkgconf curl freetype2 pango fontconfig sdl2-compat ffmpeg mpv glew glfw libjpeg-turbo libxkbcommon lz4 libpulse wayland wayland-protocols libx11 libxrandr nss at-spi2-core cups
+sudo pacman -S --needed base-devel cmake ninja git python pkgconf curl freetype2 pango fontconfig sdl2-compat ffmpeg mpv glew glfw freeglut libjpeg-turbo libxkbcommon lz4 libpulse wayland wayland-protocols libx11 libxrandr nss at-spi2-core libcups alsa-lib python-pillow dbus
 ./scripts/build.sh
 python3 scripts/install.py
 ```
@@ -145,14 +155,16 @@ The optional system login feature additionally requires `greetd`, `greetd-agreet
 Hyprland with Lua configuration support, D-Bus and polkit. Its editor and preview
 work without greetd. See [native login setup](docs/LOGIN_SCREEN.md).
 
-The upstream engine build downloads its pinned CEF distribution. System GPU
+The developer installer keeps its versioned runtime under
+`$XDG_DATA_HOME/wallpaper-lab/releases/`. For a fresh build, the engine downloads
+its SHA-256-pinned CEF 156 Linux x86_64 distribution. System GPU
 libraries remain supplied by Arch and your driver. See [release tooling](docs/RELEASING.md)
 for building the same release installer, and the release's complete source archive
 for the app plus pinned submodules.
 
 ## Documentation and credits
 
-See [contributor instructions](AGENTS.md) for development conventions, process
+See [Contributing](CONTRIBUTING.md), [Security](SECURITY.md) and [contributor instructions](AGENTS.md) for development conventions, process
 lifecycle requirements and release checks.
 
 [User guide](docs/USER_GUIDE.md) · [Themes](docs/THEMES.md) ·

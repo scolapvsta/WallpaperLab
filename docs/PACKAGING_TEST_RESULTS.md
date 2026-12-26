@@ -1,0 +1,22 @@
+# Installer and packaging checks
+
+The 0.32.0-beta.1 development build was tested on Arch x86_64 using CEF
+156.0.35 and a local dependency prefix. Tests used temporary HOME and XDG
+directories. No package-manager transaction, live Steam request, personal
+desktop change or login deployment was performed in this test pass.
+
+| Check | Result |
+| --- | --- |
+| Focused CTest | Catalog, awww lifecycle, beta installer, downloader and release inputs passed. |
+| Installer contracts | 14 tests passed, including wrong command roles, stale temporary links, modified launcher and menu resources, rollback after failed publication and mixed developer/beta receipts. |
+| Real awww supervisor with fake daemon | A failed restore kept the old PID and receipt. A successful upgrade changed PID and retained the wallpaper. A renderer subsequently started by the preceding installed binary was recognized and stopped. |
+| Developer installation | The staged CLI reported the expected version and source revision and returned an empty isolated catalog. The staged ELF audit passed before adding developer-only libraries. |
+| Release inputs | Four fixtures passed for staged and unstaged changes, hash mismatch, unrecorded patch changes and unsafe ELF paths. The current engine and raylib trees matched their reconstructed patch queues. |
+| Source packaging | The revised packager exported a clean checkout of the preceding release at `c5d50e1`. Its checksum passed, 12,433 archive members passed path checks and 165 patched input comparisons matched. A separate minimal archive of the new patch queues passed 183 input comparisons. |
+| Workflow checks | The local Python contract checks passed, the workflow and issue forms parsed as YAML, and the GIF timing fixture passed with AddressSanitizer and UndefinedBehaviorSanitizer. |
+
+The clean-checkout export validates the packaging code against a known commit.
+Repeat both packaging commands and the archive audit on the final release
+commit as described in [the release checklist](RELEASING.md). Hosted Actions
+execution, real compositor handoff and a clean pacman installation require
+separate evidence.

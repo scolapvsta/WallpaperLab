@@ -1,16 +1,21 @@
 #!/usr/bin/env python3
 """Opt-in installer smoke in isolated HOME/XDG; uses host/extracted Arch dependency libraries."""
 import argparse,json,os,pathlib,subprocess,zipfile
-p=argparse.ArgumentParser();p.add_argument('--installer',type=pathlib.Path,required=True);p.add_argument('--output',type=pathlib.Path,required=True);p.add_argument('--dependency-libs',type=pathlib.Path,required=True);p.add_argument('--active-upgrade',action='store_true',help='Opt-in synthetic desktop renderer handoff, independent of personal state.');a=p.parse_args();out=a.output.resolve();out.mkdir(parents=True,exist_ok=True);home=out/'home';home.mkdir(exist_ok=True);bin_=out/'bin';bin_.mkdir(exist_ok=True)
+p=argparse.ArgumentParser();p.add_argument('--installer',type=pathlib.Path,required=True);p.add_argument('--output',type=pathlib.Path,required=True);p.add_argument('--dependency-libs',type=pathlib.Path,required=True);p.add_argument('--offline',action='store_true',help='Skip the optional Steam download and the live account query.');p.add_argument('--active-upgrade',action='store_true',help='Opt-in synthetic desktop renderer handoff, independent of personal state.');a=p.parse_args();out=a.output.resolve();out.mkdir(parents=True,exist_ok=True);home=out/'home';home.mkdir(exist_ok=True);bin_=out/'bin';bin_.mkdir(exist_ok=True)
 # The host has these same Arch packages extracted rather than registered in pacman.
 # Stub only pacman queries, never installs; runtime ldd/CLI and network checks remain real.
 (bin_/'pacman').write_text('#!/bin/sh\n[ "$1" = "-Q" ] || exit 99\nexit 0\n');(bin_/'pacman').chmod(0o755)
 env=os.environ|{'HOME':str(home),'XDG_CONFIG_HOME':str(home/'config'),'XDG_DATA_HOME':str(home/'data'),'XDG_STATE_HOME':str(home/'state'),'XDG_CACHE_HOME':str(home/'cache'),'PATH':str(bin_)+':'+os.environ['PATH'],'LD_LIBRARY_PATH':str(a.dependency_libs.resolve())}
+optional=['--skip-steam'] if a.offline else []
 installer=a.installer.resolve();launcher=home/'.local/bin/wallpaper-lab';results={}
 def run(*args):return subprocess.check_output([str(x)for x in args],env=env,text=True,stderr=subprocess.STDOUT,timeout=180)
-(out/'install.log').write_text(run('bash',installer,'--yes','--no-launch'))
+(out/'install.log').write_text(run('bash',installer,'--yes','--no-launch',*optional))
 receipt=home/'data/wallpaper-lab/installation.json';first=json.loads(receipt.read_text());runtime=pathlib.Path(first['runtime']);results['clean_install_cli']=(first['version'] in run(launcher,'--version') and json.loads(run(launcher,'--list'))==[])
-results['workshop_runtime_hash_verified']=(runtime/'lib/libsteam_api.so').exists()
+with zipfile.ZipFile(installer) as z:
+ manifest=json.loads(z.read('manifest.json'))
+results['source_commit_matches']=run(launcher,'--build-commit').strip()==manifest['source_commit']
+if a.offline:results['steam_runtime_absent']=not (runtime/'lib/libsteam_api.so').exists()
+else:results['workshop_runtime_hash_verified']=(runtime/'lib/libsteam_api.so').exists()
 prefs=home/'config/wallpaper-lab/settings.json';prefs.parent.mkdir(parents=True,exist_ok=True);prefs.write_text(json.dumps({'ui_design':3,'theme_scoped_v3':True,'ui_theme':17,'muted':True,'beta_sentinel':'keep'}));before=prefs.read_bytes()
 old_renderer=None;personal_before=None
 if a.active_upgrade:
@@ -21,7 +26,7 @@ if a.active_upgrade:
  settings=json.loads(prefs.read_text());settings.update({'mode':'single','screen':0,'fps':30,'transition_type':0});prefs.write_text(json.dumps(settings))
  run(launcher,'--apply',item['id']);old_renderer=json.loads(run(launcher,'--status'));assert old_renderer['alive'];before=prefs.read_bytes()
 try:
- (out/'upgrade.log').write_text(run('bash',installer,'--yes','--no-launch'))
+ (out/'upgrade.log').write_text(run('bash',installer,'--yes','--no-launch',*optional))
  if old_renderer:
   import time
   fresh=json.loads(run(launcher,'--status'));assert fresh['alive'] and fresh['path']==old_renderer['path'] and fresh['pid']!=old_renderer['pid']
@@ -40,12 +45,17 @@ finally:
 second=json.loads(receipt.read_text());results['upgrade_keeps_preferences_and_backup']=prefs.read_bytes()==before and first['runtime']!=second['runtime'] and runtime.exists() and (pathlib.Path(second['backup'])/'launcher').exists()
 (out/'check.log').write_text(run('bash',installer,'--check'));results['check_mode']=True
 runtime=pathlib.Path(second['runtime']);linked=run('ldd',runtime/'wallpaper-lab');(out/'ldd.log').write_text(linked)
-results['runtime_no_build_rpath']=not any(x in run('readelf','-d',runtime/'wallpaper-lab')+run('readelf','-d',runtime/'liblinux-wallpaperengine-lib.so') for x in ['/home/','build-engine','local/sysroot'])
-results['actual_steam_query']=False
-# Steam IPC needs the actual user's home. Keep all app XDG directories isolated.
-steam_env=env|{'HOME':os.environ['HOME']}
-reply=subprocess.run([str(launcher),'--workshop-search','{"text":"landscape","tags":[],"any":false}'],env=steam_env,text=True,capture_output=True,timeout=60,check=True);query=reply.stdout;(out/'steam-stderr.log').write_text(reply.stderr)
-(out/'workshop.log').write_text(query);j=json.loads(query);assert not j.get('error'),j.get('error');results['actual_steam_query']=True
+import sys
+sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]/'scripts'))
+from runtime_payload import check_elf_paths
+check_elf_paths(runtime)
+results['runtime_no_build_rpath']=True
+if not a.offline:
+ results['actual_steam_query']=False
+ # Steam IPC needs the actual user's home. Keep all app XDG directories isolated.
+ steam_env=env|{'HOME':os.environ['HOME']}
+ reply=subprocess.run([str(launcher),'--workshop-search','{"text":"landscape","tags":[],"any":false}'],env=steam_env,text=True,capture_output=True,timeout=60,check=True);query=reply.stdout;(out/'steam-stderr.log').write_text(reply.stderr)
+ (out/'workshop.log').write_text(query);j=json.loads(query);assert not j.get('error'),j.get('error');results['actual_steam_query']=True
 (out/'runtime-path.txt').write_text(str(runtime))
 results['uninstall_keeps_user_data']=False
 # Keep the runtime for the separate graphical tests; uninstall launcher/menu only.

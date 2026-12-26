@@ -1,6 +1,6 @@
 # Wallpaper Lab user guide
 
-This guide describes **0.31.1-beta.1**, a pre-1.0 testing release. See
+This guide describes **0.32.0-beta.1**, a pre-1.0 testing release. See
 [beta status and known issues](STATUS.md) for verified scope and current limits.
 
 For installation, updates, rollback and removal, see the [installation guide](BETA.md).
@@ -147,9 +147,12 @@ duration, FPS, angle, named origin, and `--invert-y`, including the Hyprland
 cursor expression `$(hyprctl cursorpos | tr -d ' ')`. Unsupported command forms
 fail without changing settings. The CLI configuration remains unchanged.
 
-A shell command following `&&` is saved as the **Imported post-hook**. Importing
-enables that command; review its displayed text and use the toggle to disable it.
-It runs after a successful awww application with `WALLPAPER_PATH` set to the
+A shell command following `&&` is saved as the **Imported post-hook**. Each
+import leaves it disabled. Older imports also require fresh consent when you
+upgrade. Review the full command before enabling it in Playback settings or
+with `wallpaper-lab --awww-post-hook on`. Use `status` to inspect the setting
+and `off` to disable it. Only enable commands you trust to run as your user.
+Once enabled, it runs after a successful awww application with `WALLPAPER_PATH` set to the
 actual imported media file. This can retain an existing cursor-theme rebuild.
 Output and failures are recorded in the app's XDG state directory as
 `post-hook.log` and `post-hook-status.json`. A failed post-hook keeps the wallpaper
@@ -193,7 +196,24 @@ prints the actual awww argument list for an imported image.
 
 ## Library and displays
 
-Click a wallpaper card to apply it and open its live inspector. Closing the UI
+**Settings → Appearance → Library view** shows four layout previews. Selecting
+one saves it independently of the theme, density and carousel layout.
+
+| View | Browsing and application |
+| --- | --- |
+| Classic (default) | Click a cover to apply it and open the inspector. |
+| Gallery | Browse a wide grid of covers. The bottom bar shows the selected item. |
+| Cinema | Compare a large featured image with the covers below it. Short windows prioritize the grid. |
+| Studio | Select from a compact list beside the preview. Narrow windows keep the list and actions. |
+
+In Gallery, Cinema and Studio, click or use left/right to select. Use **Apply**
+or Enter to start the candidate. A right click opens the inspector without
+applying it. The star changes favorites. Use the monitor button for layout and
+target selection. Studio also shows direct output choices when space allows.
+A highlighted candidate can differ from the playing wallpaper. The large
+artwork is a preview and does not start a second renderer.
+
+Closing the UI
 leaves the desktop renderer running. Clicking the already active wallpaper does
 not restart rendering or trigger a transition.
 
@@ -224,7 +244,7 @@ only affects the gallery. Select a card for details. The inspector labels a
 Workshop thumbnail separately from a running native preview, including while
 the preview starts. A thumbnail alone cannot confirm scene compatibility.
 
-Hover over a library cover to reveal its actions. A gold star stays visible on
+In Classic, hover over a library cover to reveal its actions. A gold star stays visible on
 favorites. Three white bars in the lower left mark the active wallpaper.
 
 Resolution filters are grouped by single, dual, ultrawide, triple and portrait
@@ -232,7 +252,16 @@ layouts. A group matches any of its resolutions. Individual selections follow
 the selected AND/OR combination, as do other active criteria. Workshop name and
 author always narrow the search. **Reset** clears filter selections.
 
+Tab and Shift+Tab traverse visible controls. Enter and Space activate a focused
+control. Use the arrow keys to navigate an open choice and Escape to dismiss it.
+Releasing a pressed button outside its bounds cancels the click. Ctrl+L searches
+the library using Unicode case folding. In Settings, Ctrl+F searches section
+names and selected translated keywords. Escape clears this search first.
+**More information** shows the version, commit, detected graphics devices,
+displays, resolved font and diagnostic log path.
+
 The grid footer offers 50, 100 or 200 results per page and navigation arrows.
+The new views hide it for collections of 50 results or fewer.
 Workshop has the same page-size control. Page size is independent of filters.
 
 | Control | Action |
@@ -370,8 +399,8 @@ The app supports 22 locales: Italian, English, German, Spanish, French,
 Portuguese, Dutch, Polish, Romanian, Swedish, Simplified/Traditional Chinese,
 Japanese, Korean, Hindi, Russian, Arabic, Bengali, Indonesian, Turkish,
 Vietnamese and Urdu. Coverage checks do not replace native-speaker review.
-Creator content and Steam tags remain in their original language; some advanced
-options use English fallback. Technical backend messages are not fully localized.
+Fixed filter names follow the UI language. Creator content stays in its original
+language. Raw diagnostics may contain untranslated text.
 Pango/Cairo handles Unicode shaping and Fontconfig fallback, including scene
 text. Required script fonts must be installed. RTL text is shaped, but panel
 layouts remain left-to-right.
@@ -420,10 +449,10 @@ The same source can be selected with `wallpaper-lab --caelestia-source DP-1`
 (replace the connector with one listed by `--display-layout`).
 
 The integration is initially disabled. Install Caelestia separately.
-The optional Python dependencies use existing modules or a private environment
-at `$XDG_DATA_HOME/wallpaper-lab/integrations/caelestia/venv`. Preparation may need
-Internet access and Python venv support; it does not use sudo or change global
-Python packages.
+The optional generator needs Pillow and materialyoucolor in the Python
+environment used to launch Wallpaper Lab. Preparation checks for existing modules.
+It never installs packages. An explicitly configured project environment can be
+used if the distribution does not package these modules.
 
 Vibrant, Soft tones, Expressive and Faithful presets generate Material You colors
 with automatic/dark/light brightness. Vibrant is the default. A light surface
@@ -484,14 +513,39 @@ covers media elements, Web Audio and iframes, including reloads and page-side
 unmute attempts. Audio capture for music-reactive effects is independent of
 wallpaper sound. A local mute stays effective after global audio is reenabled.
 
-MPRIS supplies title, artist, album, playback state and timeline from compatible
+## Playback permissions
+
+A fresh profile starts muted with audio processing, media metadata and remote
+Web resources off. Choose music reactions separately from playback volume.
+Existing explicit playback choices are retained. Apply the wallpaper again to
+start a renderer with updated permissions. Closing the library alone keeps the
+current renderer running.
+
+Under **Settings → Playback**, allow sharing now playing information only if
+you trust the scene scripts. With this enabled, a scene registering a listener
+can receive MPRIS title, artist, album, playback state and timeline from compatible
 players. Timelines use seconds and require a known duration. Newly initialized
 scripts receive existing metadata. MPRIS does not expose a Spotify favorites
 library. Creator-provided audio playlists remain separate from system metadata.
 
+Web projects use an isolated project URL for local CSS, scripts and images.
+The default content policy allows local resources, data and blob URLs.
+Enabling HTTPS resources also allows secure WebSockets. The policy blocks
+external frames, form submissions and plugins. Some projects relying on
+`file://` access or third-party frames may no longer work. This is a browser
+content policy, not an operating-system firewall. Only load trusted projects.
+The login renderer does not accept Web projects.
+
+The optional Steamworks library is loaded from the app runtime or an explicit
+absolute `WALLPAPER_LAB_STEAM_API` path. Wallpaper Lab no longer scans other
+applications for shared libraries. Use the installer's optional verified
+download if you previously relied on that behavior.
+
 ## Command-line reference
 
 ```sh
+wallpaper-lab --version
+wallpaper-lab --build-commit      # Exact source revision for packaged builds
 wallpaper-lab --list              # JSON catalog
 wallpaper-lab --plan PROJECT_ID   # Renderer arguments without startup
 wallpaper-lab --preview PROJECT_ID

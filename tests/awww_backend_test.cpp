@@ -9,6 +9,8 @@ int main(){
   auto prefs=importAwwwHook(R"(awww img "$WALLPAPER_PATH" --transition-step 2 --transition-type outer --transition-duration 2 --transition-fps 144 --transition-pos $(hyprctl cursorpos | tr -d ' ') --invert-y && printf '%s' "$WALLPAPER_PATH")");
   require(prefs.at("awww_transition")==12&&prefs.at("awww_step")==2&&prefs.at("awww_duration")==2000&&prefs.at("awww_fps")==144&&prefs.at("awww_position")==0&&prefs.at("awww_invert_y")==true,"CLI import did not preserve transition");
   require(prefs.at("wallpaper_post_hook")==R"( printf '%s' "$WALLPAPER_PATH")","post-hook changed");
+  require(prefs.at("wallpaper_post_hook_enabled")==false,"import implicitly authorized the shell hook");
+  rejects([]{importAwwwHook(std::string(65536,'x'));});
   rejects([]{importAwwwHook("echo unsafe");});
   rejects([]{importAwwwHook("awww img $WALLPAPER_PATH --transition-type nonexistent");});
   rejects([]{importAwwwHook("awww img $WALLPAPER_PATH --transition-fps 0");});

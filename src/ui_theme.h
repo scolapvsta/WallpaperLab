@@ -11,11 +11,14 @@ static Color ThemeHex(unsigned int rgb){return (Color){rgb>>16,(rgb>>8)&255,rgb&
 #include "cyber_ui.h"
 #include "pixel_ui.h"
 static void ApplyTheme(void){
- themeId=lab_option(themeDesignOverride>=0?"switcher_palette":"ui_theme");if(themeId<0||themeId>=LAB_THEME_COUNT)themeId=0;LabTheme resolved=LabResolvedPalette(themeId,labThemes[themeId].light);const LabTheme* t=&resolved;
+ themeId=lab_option(themeDesignOverride>=0?"switcher_palette":"ui_theme");if(themeId<0||themeId>=LAB_THEME_COUNT)themeId=0;// Compute contrast only on a palette change.
+ static int resolvedId=-1;static LabTheme resolved;
+ if(resolvedId!=themeId){resolved=LabResolvedPalette(themeId,labThemes[themeId].light);resolvedId=themeId;}
+ const LabTheme* t=&resolved;
  uiSurfaceAlpha=lab_option("simple_ui")?1:1-Clamp(themeTransparencyPreview>=0?themeTransparencyPreview:lab_option("window_transparency"),0,30)/100.f;
  AppTheme.bg=ThemeHex(t->bg);surface=ThemeHex(t->surface);AppTheme.text=ThemeHex(t->text);muted=ThemeHex(t->muted);AppTheme.border=ThemeHex(t->accent);themeRoundness=StrawberryTheme()?1.7f:t->radius;
  if(!StrawberryTheme()&&t->effect==7&&!lab_option("reduce_motion"))AppTheme.border=ColorFromHSV(IsWindowReady()?fmodf(GetTime()*10,360):215,.55f,1);
- control=ColorLerp(surface,AppTheme.text,t->light?.062f:.052f);controlHover=ColorLerp(surface,AppTheme.border,t->light?.13f:.19f);lineColor=ColorLerp(surface,AppTheme.text,t->light?.12f:.095f);
+ control=ThemeHex(LabControlFace(*t));controlHover=ThemeHex(LabControlHover(*t));lineColor=ColorLerp(surface,AppTheme.text,t->light?.12f:.095f);
  AppTheme.bg.a=surface.a=control.a=controlHover.a=roundf(uiSurfaceAlpha*255);AppTheme.idle=control;AppTheme.hover=controlHover;
 }
 // Keep the corner radius in logical pixels for both wide rows and narrow tools.
@@ -23,7 +26,7 @@ static float Corners(Rectangle r,float px){
  return Clamp(2*px/fmaxf(1,fminf(r.width,r.height)),0,1);
 }
 static Color AccentInk(void){
- return labThemes[themeId].light?WHITE:ThemeHex(0x101318);
+ return ThemeHex(LabAccentInk(labThemes[themeId]));
 }
 static Color DangerInk(void){
  return labThemes[themeId].light?ThemeHex(0xac2341):ThemeHex(0xff9199);

@@ -98,6 +98,18 @@ echo '[{"name":"TEST","width":1600,"height":900,"focused":true}]'
     assert entry.is_symlink() and backups[0].read_bytes() == original
     prefs = config / 'wallpaper-lab/settings.json'
     prefs.parent.mkdir(exist_ok=True, parents=True)
+    first = json.loads(run('--ui-preferences'))['settings']
+    assert first['library_view']==0 and first['disable_audio_processing']
+    assert not first['media_metadata'] and not first['web_network']
+    assert '--lab-web-network' not in json.loads(run('--plan','one'))
+    run('--ui-option','web_network','1')
+    run('--ui-option','media_metadata','1')
+    web_plan=json.loads(run('--plan','one'))
+    assert '--lab-web-network' in web_plan and '--lab-media-metadata' not in web_plan
+    for view in (1,2,3,0):
+        run('--ui-option','library_view',str(view))
+        assert json.loads(prefs.read_text())['library_view']==view
+    assert prefs.stat().st_mode & 0o777 == 0o600
     prefs.write_text(json.dumps(dict(fps=90, muted=False, disable_mouse=False,
         disable_parallax=False, disable_particles=False, disable_audio_processing=False)))
 

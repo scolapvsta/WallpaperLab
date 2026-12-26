@@ -6,14 +6,6 @@ if [[ -f .source-release.json ]]; then
 else
     git submodule update --init --recursive
 fi
-apply_patch_if_needed() {
-    local directory="$1" patch_file="$2"
-    if git -C "$directory" apply --check "$PWD/$patch_file" 2>/dev/null; then
-        git -C "$directory" apply "$PWD/$patch_file"
-    else
-        git -C "$directory" apply --reverse --check "$PWD/$patch_file"
-    fi
-}
 python3 scripts/apply-patch-series.py vendor/engine \
     patches/engine-integration.patch patches/engine-build-paths.patch \
     patches/engine-audio-web.patch patches/engine-display-layout.patch \
@@ -40,8 +32,10 @@ python3 scripts/apply-patch-series.py vendor/engine \
     patches/engine-session-audio.patch \
     patches/engine-startup-frame.patch \
     patches/engine-startup-outputs.patch \
-    patches/engine-login-hotplug.patch
-apply_patch_if_needed vendor/raylib patches/raylib-app-id.patch
+    patches/engine-login-hotplug.patch \
+    patches/engine-readiness-media.patch \
+    patches/engine-web-isolation.patch
+python3 scripts/apply-patch-series.py vendor/raylib patches/raylib-app-id.patch patches/raylib-idle-wait.patch patches/raylib-input-edges.patch
 prefix_args=()
 if [[ -d local/sysroot/usr ]]; then prefix_args+=("-DCMAKE_PREFIX_PATH=$PWD/local/sysroot/usr"); fi
 cmake -S vendor/engine -B build-engine -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF "-DCMAKE_C_FLAGS=-ffile-prefix-map=\"$PWD\"=." "-DCMAKE_CXX_FLAGS=-ffile-prefix-map=\"$PWD\"=." "${prefix_args[@]}"

@@ -15,6 +15,22 @@ The other themes retain their own mode. Fresh
 installations start with Default/Graphite. Existing Strawberry and 2077 palette
 IDs are preserved; superseded presets are outside the active catalog.
 
+## Adding a palette or a translation
+
+Keep stable palette IDs in `src/theme_catalog.h`. Append new entries, choose
+their collection and check accent, text and muted colors on normal and hover
+surfaces. Use `tests/preferences_test.cpp` for contrast and
+`tests/gallery_graphics.py --matrix` for real framebuffer checks. The four
+library views are independent of themes and carousel layouts. A missing or
+symbol-only font falls back to Sans without deleting the saved choice.
+
+Italian strings are the catalog keys. Add the remaining 21 translations to
+`src/translations.json` in the order of `codes` in `src/i18n.cpp` after Italian.
+Keep format placeholders intact. Map backend diagnostics in
+`src/ui_messages.json` and check new strings with `tests/i18n_coverage.py`,
+the i18n CTest and `tests/i18n_rendering.py`. Check long labels, non-Latin
+scripts and mixed text in right-to-left languages before submission.
+
 ## Default
 
 Soft surfaces and understated borders with 20 palettes. Dark options are

@@ -192,5 +192,7 @@
   "Cannot create autostart entry": "Avvio automatico non salvato. Controlla i permessi di scrittura.",
   "Cannot publish autostart entry": "Avvio automatico non salvato. Controlla i permessi di scrittura.",
   "Invalid render scale": "Operazione non riuscita. Dettagli nel registro.",
-  "No active display for wallpaper restore": "Operazione non riuscita. Dettagli nel registro."
+  "No active display for wallpaper restore": "Operazione non riuscita. Dettagli nel registro.",
+  "Missing trusted login component": "Installa il componente di sistema. Vedi LOGIN_SCREEN.md.",
+  "Unapproved login runtime": "Installa il componente di sistema. Vedi LOGIN_SCREEN.md."
 }

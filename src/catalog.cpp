@@ -4,12 +4,16 @@
 #include "local_library.hpp"
 #include <algorithm>
 #include <cstdlib>
+#include <cerrno>
 #include <fstream>
 #include <regex>
 #include <set>
 #include <sstream>
 #include <stdexcept>
 #include <spawn.h>
+#include <chrono>
+#include <poll.h>
+#include <thread>
 #include <fcntl.h>
 #include "video_scan.hpp"
 #include <mutex>
@@ -25,25 +29,130 @@ json readJson(const fs::path& path) {
     std::ifstream f(path); return json::parse(f);
 }
 void writeJson(const fs::path& path, const json& value) {
-    fs::create_directories(path.parent_path());
-    auto tmp = path.string()+".tmp."+std::to_string(getpid());
-    { std::ofstream f(tmp); f << value.dump(2) << '\n'; if (!f) throw std::runtime_error("Cannot write " + tmp); }
-    fs::rename(tmp,path);
+    writePrivateFile(path,value.dump(2)+'\n');
+}
+void writePrivateFile(const fs::path& path, const std::string& data) {
+    auto parent=path.parent_path();
+    if(!parent.empty())fs::create_directories(parent);
+    // Create a unique owner-only file on the same filesystem. A renderer
+    // launched concurrently must not inherit an open settings descriptor.
+    auto tmp=(parent/".wallpaper-lab-XXXXXX").string();
+    int fd=mkostemp(tmp.data(),O_CLOEXEC);
+    if(fd<0)throw std::runtime_error("Cannot write "+path.string());
+    try {
+        size_t offset=0;
+        while(offset<data.size()){
+            auto n=::write(fd,data.data()+offset,data.size()-offset);
+            if(n<0&&errno==EINTR)continue;
+            if(n<=0)throw std::runtime_error("Cannot write "+path.string());
+            offset+=size_t(n);
+        }
+        int result=::close(fd);
+        fd=-1;
+        if(result!=0)throw std::runtime_error("Cannot write "+path.string());
+        fs::rename(tmp,path);
+    }catch(...){
+        if(fd>=0)::close(fd);
+        ::unlink(tmp.c_str());
+        throw;
+    }
 }
 std::vector<std::string> capture(const std::vector<std::string>& args,bool keepFailureOutput) {
-    int pipes[2]; if (pipe2(pipes,O_CLOEXEC)) throw std::runtime_error("pipe failed");
-    posix_spawn_file_actions_t fa; posix_spawn_file_actions_init(&fa);
-    posix_spawn_file_actions_adddup2(&fa,pipes[1],STDOUT_FILENO);
-    posix_spawn_file_actions_addclose(&fa,pipes[0]); posix_spawn_file_actions_addclose(&fa,pipes[1]);
-    std::vector<char*> av; for (const auto& s:args) av.push_back(const_cast<char*>(s.c_str())); av.push_back(nullptr);
-    pid_t pid; int err=posix_spawnp(&pid,av[0],&fa,nullptr,av.data(),environ);
-    posix_spawn_file_actions_destroy(&fa); close(pipes[1]);
-    if (err) { close(pipes[0]); return {}; }
-    std::string out; char buf[4096]; ssize_t n;
-    while ((n=read(pipes[0],buf,sizeof(buf)))>0) out.append(buf,n);
-    close(pipes[0]); int status; while(waitpid(pid,&status,0)<0 && errno==EINTR) {}
-    if (!WIFEXITED(status) || (WEXITSTATUS(status)&&!keepFailureOutput)) return {};
-    return {out};
+    if(args.empty()||args.front().empty())return {};
+    std::vector<char*> av;
+    for(const auto& arg:args){
+        if(arg.find('\0')!=std::string::npos)return {};
+        av.push_back(const_cast<char*>(arg.c_str()));
+    }
+    av.push_back(nullptr);
+
+    using namespace std::chrono;
+    constexpr size_t limit=4*1024*1024;
+    const auto command=fs::path(args.front()).filename();
+    const bool externalApp=command=="xdg-open";
+    // Allow time for human interaction and installation. Routine desktop queries
+    // should fail quickly even when a helper or one of its children hangs.
+    auto timeout=seconds(30);
+    if(command=="hyprctl"||command=="fc-list"||(command=="awww"&&args.size()>1&&args[1]=="query"))
+        timeout=seconds(2);
+    else if(command=="ffprobe")timeout=seconds(5);
+    else if(command=="zenity"||command=="kdialog"||command=="pkexec")timeout=minutes(15);
+    else if(command=="python3"&&args.size()>2&&fs::path(args[2]).filename()=="login_deploy.py")
+        timeout=minutes(5);
+
+    int pipes[2];
+    if(pipe2(pipes,O_CLOEXEC))throw std::runtime_error("pipe failed");
+    posix_spawn_file_actions_t fa;
+    posix_spawnattr_t attr;
+    pid_t pid=-1;
+    int err=posix_spawn_file_actions_init(&fa);
+    if(!err){
+        err=posix_spawnattr_init(&attr);
+        if(!err){
+            // An unreaped process group leader reserves its PID until cleanup.
+            err=posix_spawnattr_setflags(&attr,POSIX_SPAWN_SETPGROUP);
+            if(!err)err=posix_spawnattr_setpgroup(&attr,0);
+            if(!err)err=posix_spawn_file_actions_addclose(&fa,pipes[0]);
+            if(!err&&externalApp){
+                err=posix_spawn_file_actions_addclose(&fa,pipes[1]);
+                if(!err)err=posix_spawn_file_actions_addopen(&fa,STDIN_FILENO,"/dev/null",O_RDONLY,0);
+                if(!err)err=posix_spawn_file_actions_addopen(&fa,STDOUT_FILENO,"/dev/null",O_WRONLY,0);
+                if(!err)err=posix_spawn_file_actions_adddup2(&fa,STDOUT_FILENO,STDERR_FILENO);
+            }else if(!err){
+                err=posix_spawn_file_actions_adddup2(&fa,pipes[1],STDOUT_FILENO);
+                if(!err&&pipes[1]!=STDOUT_FILENO)err=posix_spawn_file_actions_addclose(&fa,pipes[1]);
+            }
+            if(!err)err=posix_spawnp(&pid,av[0],&fa,&attr,av.data(),environ);
+            posix_spawnattr_destroy(&attr);
+        }
+        posix_spawn_file_actions_destroy(&fa);
+    }
+    close(pipes[1]);
+    if(err){close(pipes[0]);return {};}
+
+    if(externalApp){
+        // xdg-open can become the requested browser or file manager. It owns
+        // its lifetime, so reap it asynchronously without a probe deadline.
+        close(pipes[0]);
+        std::thread([pid]{while(waitpid(pid,nullptr,0)<0&&errno==EINTR){}}).detach();
+        return {""};
+    }
+
+    const auto deadline=steady_clock::now()+timeout;
+    std::string out;
+    bool eof=false;
+    int status=0;
+    for(;;){
+        auto remaining=duration_cast<milliseconds>(deadline-steady_clock::now()).count();
+        if(remaining<=0)break;
+        if(eof){
+            // A helper may close stdout long before it exits.
+            const auto done=waitpid(pid,&status,WNOHANG);
+            if(done==pid){
+                if(!WIFEXITED(status)||(WEXITSTATUS(status)&&!keepFailureOutput))return {};
+                return {std::move(out)};
+            }
+            if(done<0&&errno!=EINTR)return {};
+            poll(nullptr,0,2);
+            continue;
+        }
+        pollfd pipe{pipes[0],POLLIN,0};
+        const int events=poll(&pipe,1,int(remaining));
+        if(events<0&&errno==EINTR)continue;
+        if(events<=0||pipe.revents&(POLLERR|POLLNVAL))break;
+        char buf[8192];
+        const ssize_t n=read(pipes[0],buf,sizeof(buf));
+        if(n<0&&errno==EINTR)continue;
+        if(n<0||size_t(n)>limit-out.size())break;
+        if(!n){close(pipes[0]);eof=true;}
+        else out.append(buf,n);
+    }
+
+    // Reject partial output. Descendants can hold the pipe after the helper exits.
+    if(!eof)close(pipes[0]);
+    kill(-pid,SIGKILL);
+    while(waitpid(pid,&status,0)<0&&errno==EINTR){}
+    return {};
 }
 std::vector<fs::path> steamLibraries() {
     std::vector<fs::path> seeds={home()/".local/share/Steam",home()/".steam/steam",home()/".var/app/com.valvesoftware.Steam/.local/share/Steam"};

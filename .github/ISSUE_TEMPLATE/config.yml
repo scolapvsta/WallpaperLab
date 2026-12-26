@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security problem privately
+    url: https://github.com/scolapvsta/WallpaperLab/blob/main/SECURITY.md
+    about: Read the reporting instructions before sharing details.

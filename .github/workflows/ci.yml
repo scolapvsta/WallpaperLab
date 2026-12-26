@@ -1,0 +1,63 @@
+name: Checks
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  contracts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Check installer, release inputs, login fixtures and translations
+        run: |
+          set -eu
+          sh -n scripts/download-install.sh
+          bash -n scripts/build.sh
+          for test in beta_installer_test download_helper_test release_inputs_test patch_series_test login_deploy_test i18n_coverage; do
+            python3 -B "tests/$test.py"
+          done
+      - name: Check GIF timing with sanitizers
+        run: |
+          cc -std=gnu11 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Isrc tests/gif_test.c src/gif.c -lm -o "$RUNNER_TEMP/gif-test"
+          "$RUNNER_TEMP/gif-test"
+
+  arch:
+    runs-on: ubuntu-24.04
+    container: archlinux:base-devel
+    timeout-minutes: 90
+    steps:
+      - name: Prepare disposable Arch build host
+        run: |
+          pacman -Syu --noconfirm --needed git cmake ninja python pkgconf curl freetype2 pango fontconfig sdl2-compat ffmpeg mpv glew glfw freeglut libjpeg-turbo libxkbcommon lz4 libpulse wayland wayland-protocols libx11 libxrandr nss at-spi2-core libcups alsa-lib python-pillow dbus mesa xorg-server-xvfb xorg-xauth xdotool ttf-dejavu
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Build pinned dependencies and run CTest
+        env:
+          BUILD_JOBS: "2"
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          ./scripts/build.sh
+          build/wallpaper-lab --version
+          test "$(build/wallpaper-lab --build-commit)" = "$(git rev-parse HEAD)"
+      - name: Exercise library input in a private display
+        run: python3 -B tests/library_input.py --app build/wallpaper-lab --output local/input
+      - name: Verify the staged runtime and source export
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          python3 scripts/package-beta.py
+          python3 scripts/package-source.py
+          python3 tests/beta_source_test.py --archive local/releases/*-source.tar.xz
+          (cd local/releases && sha256sum --check SHA256SUMS)

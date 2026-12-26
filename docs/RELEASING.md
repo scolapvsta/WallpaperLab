@@ -12,15 +12,24 @@ existing release artifacts.
    The release-version check rejects accidental stable/post-1.0 identities.
 2. Keep upstream pins fixed. Record all engine/raylib changes in ordered patches.
    Check the patch/font hashes and run CTest plus relevant graphical integrations.
-3. Build the allowlisted package with:
+3. Commit the intended release inputs and build from a clean checkout before
+   packaging. Keep local output under an ignored directory. Both packagers
+   reject dirty root inputs and check upstream revisions and patch hashes.
+   The runtime packager also reconstructs the patched engine and raylib in a
+   disposable Git index, rebuilds both targets and compares the embedded
+   `--build-commit` with HEAD. A staged binary from another revision is rejected.
+   Build the allowlisted package with
 
    ```sh
    python3 scripts/package-beta.py --output local/releases
    ```
 
    CMake installs app and engine with relative runtime paths. Only CEF's known
-   files, kissfft, the app/font/helper files and licenses are copied. No installed
-   personal runtime directory is copied. System libraries are required Arch
+   files from the engine cache’s CEF_ROOT, kissfft, app files, fonts, helpers
+   and licenses are copied. No installed
+   personal runtime directory is copied. The packager removes the padded
+   kissfft search path and checks every staged ELF for absolute paths, empty
+   search components and unexpected relative directories. System libraries are required Arch
    packages in `packaging/arch-dependencies.json`. Steamworks is an optional,
    separately downloaded dependency pinned in `packaging/steam-runtime.json`.
    If those Arch libraries are extracted rather than installed on the build host,
@@ -30,11 +39,22 @@ existing release artifacts.
    upgrade rollback with isolated HOME/XDG; smoke-test the actual released
    runtime (CLI, UI, scene/video/web and mute as applicable). Test installation
    twice and verify preferences survive. Clearly document platforms not tested.
+   Use the following isolated check on an Arch build host with the required
+   libraries installed. It stubs package queries and avoids Steam and the desktop.
+
+   ```sh
+   python3 tests/beta_install_integration.py --installer local/releases/*.run \
+     --dependency-libs /usr/lib --output local/release-check --offline
+   ```
+
+   Use a fresh output directory for each run. Omit `--offline` only when testing
+   the optional download and a live Steam query with a consenting account.
 5. Before making previously private history public, inspect all historical paths
    and blobs for credentials and unexpected private media/configuration. Do not
    assume .gitignore retroactively removes history. No force-push is needed.
-6. Check `git diff --check`, stage only intended files, commit and push. Package
-   that final commit so the binary manifest identifies its source. Include
+6. Check `git diff --check` and confirm that the tested commit is still current.
+   If release inputs changed, commit and repeat the checks before publishing.
+   Push the tested commit. Include
    licenses in the payload, including the full compressed CEF CREDITS.html and kissfft notices.
    Run `scripts/package-source.py` for the full source archive (including pinned
    submodules, not GitHub's root-only autoarchive). Audit source archive paths.

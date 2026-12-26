@@ -47,9 +47,11 @@ void saveWallpaperPosition(const std::string& path,double x,double y){
     writeJson(configDir()/"wallpaper_profiles.json",latest);
 }
 json loadSettings() {
-    json prefs={{"window_opacity",100},{"page_size",100},{"fullscreen_policy",1},{"font_weight",1},{"carousel_layout",1},{"mode","span"},{"screen",0},{"fps",60},{"muted",true},{"disable_audio_processing",false},{"disable_mouse",true},{"disable_parallax",true},{"disable_particles",false}};
+    json prefs={{"window_opacity",100},{"page_size",100},{"fullscreen_policy",1},{"font_weight",1},{"carousel_layout",1},{"mode","span"},{"screen",0},{"fps",60},{"muted",true},{"disable_audio_processing",true},{"disable_mouse",true},{"disable_parallax",true},{"disable_particles",false}};
     auto file=configDir()/"settings.json";
     if(fs::exists(file)) { auto saved=readJson(file);if(!saved.is_object())throw std::runtime_error("Impostazioni non valide");prefs.update(saved); }
+    prefs["library_view"]=prefs.contains("library_view")&&prefs["library_view"].is_number_integer()?std::clamp(prefs.value("library_view",0),0,3):0;
+    for(const char* key:{"web_network","media_metadata"})prefs[key]=prefs.contains(key)&&prefs[key]==true;
     if(!prefs.value("theme_scoped_v3",false)){
         int old=prefs.value("ui_theme",0);bool hadTheme=prefs.contains("ui_theme")||prefs.contains("light_theme");
         if(!prefs.value("theme_ui_v2",false))prefs["light_theme"]=old==1||old==5||old==11||old==12||old==13||old==19||old==20||old==21||old==23||old==26||old>=29;
@@ -74,7 +76,11 @@ json loadSettings() {
     prefs["awww_step"]=std::clamp(prefs.value("awww_step",2),1,100);
     prefs["awww_duration"]=std::clamp(prefs.value("awww_duration",2000),100,10000);
     if(!prefs.contains("awww_invert_y"))prefs["awww_invert_y"]=true;
-    if(!prefs.contains("wallpaper_post_hook_enabled"))prefs["wallpaper_post_hook_enabled"]=false;
+    // Older imports enabled shell commands implicitly. Keep the text for review.
+    if(!prefs.contains("wallpaper_post_hook_opt_in_v2")||prefs["wallpaper_post_hook_opt_in_v2"]!=true||
+       !prefs.contains("wallpaper_post_hook_enabled")||!prefs["wallpaper_post_hook_enabled"].is_boolean())
+        prefs["wallpaper_post_hook_enabled"]=false;
+    prefs["wallpaper_post_hook_opt_in_v2"]=true;
     for(auto key:{"lightweight","simple_ui"})
         if(!prefs.contains(key)||!prefs[key].is_boolean())prefs[key]=false;
     if(!prefs.contains("render_scale") || !prefs["render_scale"].is_number_integer() ||

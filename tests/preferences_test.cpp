@@ -49,9 +49,22 @@ int main(){
             auto loaded=loadSettings();require(loaded["ui_design"]==1&&loaded["ui_theme"]==(old>=29?old-29:0),"legacy palette migration failed");
             require(loaded["font_family"]=="Noto Sans","theme migration changed font");
         }
+        for(auto family:{"D050000L","Standard Symbols PS","Noto Color Emoji","Wingdings","Font Awesome","Pictographic","MATERIAL ICONS"})
+            require(!LabTextFamily(family),"pictographic family offered as text");
+        for(auto family:{"Noto Sans","JetBrainsMono Nerd Font","Oxanium","Silkscreen","DejaVu Sans"})
+            require(LabTextFamily(family),"text family incorrectly filtered");
+        auto contrast=[](unsigned a,unsigned b){
+            double x=LabLuminance(a),y=LabLuminance(b);
+            return (std::max(x,y)+.05)/(std::min(x,y)+.05);
+        };
+        require(contrast(0x000000,0xffffff)==21.,"incorrect luminance scale");
         for(int i=0;i<LAB_THEME_COUNT;i++)for(int light=0;light<2;light++){
             auto colors=LabResolvedPalette(i,light);require(colors.light==light,"palette mode ignored");
-            require(colors.bg!=colors.text&&colors.surface!=colors.accent,"palette lost contrast");
+            for(auto bg:{colors.bg,colors.surface,LabControlFace(colors),LabControlHover(colors)})
+                for(auto ink:{colors.text,colors.muted,colors.accent})
+                    require(contrast(bg,ink)>=4.5,"label contrast below 4.5:1");
+            for(auto bg:{colors.accent,LabMixHex(colors.accent,light?0x000000:0xffffff,.14f)})
+                require(contrast(bg,LabAccentInk(colors))>=4.5,"action contrast below 4.5:1");
         }
         auto audioSettings=configDir()/"audio.json",audioProfiles=configDir()/"audio-profiles.json";
         writeJson(audioSettings,{{"muted",true}});writeJson(audioProfiles,{{"/web",{{"playback",{{"audio",true}}}}}});

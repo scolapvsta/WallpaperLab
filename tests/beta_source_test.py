@@ -8,9 +8,10 @@ with tempfile.TemporaryDirectory(prefix='wallpaper-beta-source-')as d:
   names=t.getnames();assert not any('/local/'in x or '/.git/'in x or x.startswith('/')or '..'in pathlib.PurePosixPath(x).parts for x in names);t.extractall(d,filter='data')
  root=next(pathlib.Path(d).iterdir());m=json.loads((root/'build-manifest.json').read_text());assert (root/'.source-release.json').exists();assert not (root/'.git').exists()
  for name,h in m['patches'].items():assert hashlib.sha256((root/name).read_bytes()).hexdigest()==h,name
- patches=[k for k in m['patches'] if 'raylib'not in k];cmd=['python3',str(root/'scripts/apply-patch-series.py'),str(root/'vendor/engine')]+[str(root/x)for x in patches]
- r=subprocess.run(cmd,capture_output=True,text=True);assert r.returncode==0,r.stdout+r.stderr
- r=subprocess.run(['git','apply',str(root/'patches/raylib-app-id.patch')],cwd=root/'vendor/raylib',capture_output=True,text=True);assert r.returncode==0,r.stderr
+ for vendor in ('engine','raylib'):
+  patches=[root/k for k in m['patches'] if pathlib.Path(k).name.startswith(vendor+'-')]
+  cmd=['python3',root/'scripts/apply-patch-series.py',root/'vendor'/vendor,*patches]
+  r=subprocess.run(cmd,capture_output=True,text=True);assert r.returncode==0,r.stdout+r.stderr
  checked=0
  for name in m['patches']:
   vendor='raylib'if'raylib'in name else'engine'

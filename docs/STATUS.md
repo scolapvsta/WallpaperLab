@@ -1,8 +1,8 @@
 # Current beta status
 
-Version **0.31.1-beta.1** fixes the application menu icon on fresh installs
-and upgrades. The installer points the desktop entry directly to the installed
-flask SVG, including under a custom XDG data directory.
+The **0.32.0-beta.1** source revision includes three additional library views,
+Unicode search and editing, explicit media and Web permissions, stricter login
+publication, and verified installer handoff. This version remains in testing.
 See the [verification report](../tests/RESULTS.md) for measurements and limitations.
 
 ## Version mapping and release policy
@@ -26,7 +26,8 @@ See the [verification report](../tests/RESULTS.md) for measurements and limitati
 | 0.30.2-beta.1 | Faster checks on active displays and coordinated greeter shutdown |
 | 0.30.3-beta.1 | Late monitor attachment and bounded display discovery for login panoramas |
 | 0.31.0-beta.1 | Redesigned gallery, navigation, switchers and application icon |
-| **0.31.1-beta.1** | Use the installed SVG directly in application menus |
+| 0.31.1-beta.1 | Use the installed SVG directly in application menus |
+| **0.32.0-beta.1** | Library views, input, renderer, privacy, installer and contributor checks |
 
 The executable, build manifest, installer, full source archive and release tag
 use the same complete version. Subsequent releases use `0.x.y-beta.N` and GitHub's
@@ -60,6 +61,9 @@ login implementation uses native rendering and greetd, not an SDDM/QML runtime.
 - Arch Linux x86_64 with Hyprland is the tested baseline. Other compositors,
   Windows and macOS are not certified. Rolling system-library changes can require
   rebuilding the binary; portable cross-distribution compatibility is not promised.
+- Web wallpapers use a project origin. Projects that expect unrestricted local
+  files, external frames or network resources can behave differently. HTTPS/WSS
+  access is an explicit choice. Review downloaded projects before rendering.
 - Workshop compatibility depends on each project. Desktop web support does not
   imply web support at login: the native greeter excludes HTML/JavaScript projects.
   Login runs muted, so audio-reactive elements do not receive desktop audio.

@@ -1,6 +1,6 @@
 """Exercise publication and rollback without changing the host display manager."""
 from pathlib import Path
-import contextlib,hashlib,importlib.util,io,json,os,socket,subprocess,sys,tempfile,unittest
+import contextlib,stat,hashlib,importlib.util,io,json,os,socket,subprocess,sys,tempfile,unittest
 from unittest.mock import patch
 ROOT=Path(__file__).resolve().parents[1]
 def module(name,path):
@@ -26,6 +26,22 @@ class LoginDeployment(unittest.TestCase):
         self.assertEqual((self.root/'valid/file').read_text(),'safe')
         os.mkfifo(source/'pipe')
         with self.assertRaises(ValueError):d.copy_manifest(source,self.root/'bad',{'pipe':hashes['file']})
+    def test_trust_boundary(self):
+        helper=self.root/'helper';helper.touch()
+        with patch.object(d,'ADMIN_UID',os.getuid()):
+            d.trusted_file(helper,self.root)
+            helper.chmod(0o664)
+            with self.assertRaises(PermissionError):d.trusted_file(helper,self.root)
+            helper.chmod(0o644)
+            link=self.root/'link';link.symlink_to(helper)
+            with self.assertRaises(PermissionError):d.trusted_file(link,self.root)
+            self.root.chmod(0o777)
+            with self.assertRaises(PermissionError):d.trusted_file(helper,self.root)
+    def test_only_installed_helper_can_administer(self):
+        for command in [['rollback'],['install',str(self.root),'deadbeef']]:
+            result=subprocess.run([sys.executable,'-I',d.__file__,*command],capture_output=True,text=True)
+            self.assertNotEqual(result.returncode,0)
+            self.assertFalse(json.loads(result.stdout)['ok'])
     def test_preflight(self):
         with patch.object(d.shutil,'which',side_effect=lambda name,**kwargs:None if name in ('greetd','agreety') else name):
             with self.assertRaisesRegex(ValueError,'greetd, agreety'):d.check_dependencies()
@@ -41,17 +57,66 @@ class LoginDeployment(unittest.TestCase):
         base=self.root/'system';config=self.root/'greetd/config.toml';alias=self.root/'display-manager.service';alias.symlink_to('/usr/lib/systemd/system/sddm.service');config.parent.mkdir();config.write_text('old config')
         pam=self.root/'greetd-pam';pam.write_text('auth include system-login\nsession include system-login\n');original_pam=pam.read_bytes();module=self.root/'pam_gnome_keyring.so';module.touch()
         with patch.multiple(d,BASE=base,STATE=self.root/'state',CONFIG=config,ALIAS=alias,PAM=pam,KEYRING_MODULE=module),patch.object(d.subprocess,'check_output',return_value=str(font)),contextlib.redirect_stdout(io.StringIO()):
+            admin=base/'admin';admin.mkdir(parents=True)
+            (admin/'login_deploy.py').write_text('fixture')
+            (admin/'runtime.json').write_text(json.dumps(d.runtime_hashes(runtime)))
             prepared=d.prepare(file);package=Path(prepared['package']);manifest=json.loads((package/'manifest.json').read_text());bundle=package/'bundle';doc=json.loads((bundle/'login.json').read_text())
             self.assertNotIn('owner',doc);self.assertEqual(doc['source'],str(base/'releases'/manifest['release']/'project'));self.assertEqual(doc['profiles'][doc['source']],{'x':.4});self.assertTrue((bundle/'font.ttf').exists());self.assertEqual(len(doc['font_files']),2);self.assertTrue(all((bundle/Path(f).name).exists()for f in doc['font_files']));self.assertFalse((bundle/'runtime/sddm-assets').exists());record=doc['prepared_wallpapers']['DP-2'];self.assertEqual(record['source'],str(base/'releases'/manifest['release']/'project-0'));self.assertTrue((bundle/'project-0/project.json').exists());self.assertEqual(json.loads((bundle/'profile-0.json').read_text())[record['source']]['image']['brightness'],.2);self.assertEqual(doc['wallpapers']['DP-2'],record['source'])
             calls=[]
-            def run(args,**kwargs):calls.append(args);return subprocess.CompletedProcess(args,0)
-            with patch.object(d.os,'geteuid',return_value=0),patch.object(d.pwd,'getpwnam',return_value=type('User',(),{'pw_uid':os.getuid(),'pw_gid':os.getgid()})()),patch.object(d.shutil,'which',side_effect=lambda x,**kwargs:'/usr/bin/'+x),patch.object(d.subprocess,'run',side_effect=run):
-                d.install(package);installed=json.loads((base/'installed.json').read_text());self.assertIn('greeter',config.read_text());self.assertTrue((Path(installed['bundle'])/'assets').is_dir());self.assertEqual(calls[0],['systemctl','enable','--force','greetd.service']);self.assertNotIn('--now',str(calls));self.assertIn('session optional pam_gnome_keyring.so auto_start',pam.read_text())
+            def run(args,**kwargs):
+                calls.append(args)
+                if 'enable' in args:
+                    alias.unlink(missing_ok=True);alias.symlink_to('/usr/lib/systemd/system/greetd.service')
+                return subprocess.CompletedProcess(args,0)
+            with patch.multiple(d,ADMIN_UID=os.getuid(),TRUST_ROOT=self.root),patch.object(d.os,'geteuid',return_value=0),patch.object(d.pwd,'getpwnam',return_value=type('User',(),{'pw_uid':os.getuid(),'pw_gid':os.getgid()})()),patch.object(d.shutil,'which',side_effect=lambda x,**kwargs:'/usr/bin/'+x),patch.object(d.subprocess,'run',side_effect=run):
+                self.assertEqual(prepared['count'],len(manifest['files']))
+                self.assertEqual(prepared['bytes'],sum((bundle/k).stat().st_size for k in manifest['files']))
+                self.assertEqual(stat.S_IMODE(package.stat().st_mode),0o700)
+                self.assertFalse((bundle/'runtime/login_deploy.py').exists())
+                d.verify_runtime(manifest['files'])
+                with patch.dict(os.environ,PKEXEC_UID=str(os.getuid()+1)):
+                    with self.assertRaises(PermissionError):d.read_manifest(package,prepared['sha256'])
+                def publish():
+                    return d.install(package,prepared['sha256'])
+                with self.assertRaises(ValueError):d.install(package,'f'*64)
+                original=(package/'manifest.json').read_bytes()
+                (package/'manifest.json').unlink();(package/'manifest.json').symlink_to(file)
+                with self.assertRaises(OSError):publish()
+                (package/'manifest.json').unlink()
+                malicious=manifest['files'].copy()
+                malicious['runtime/login_session.py']='a'*64
+                (package/'manifest.json').write_text(json.dumps(manifest|{'files':malicious}))
+                with self.assertRaisesRegex(ValueError,'runtime'):d.install(package,d.digest(package/'manifest.json'))
+                (package/'manifest.json').write_bytes(original)
+                self.assertEqual(config.read_text(),'old config')
+                self.assertFalse((base/'installed.json').exists())
+                publish();installed=json.loads((base/'installed.json').read_text());self.assertIn('greeter',config.read_text());self.assertTrue((Path(installed['bundle'])/'assets').is_dir());self.assertEqual(calls[0],['/usr/bin/systemctl','enable','--force','greetd.service']);self.assertNotIn('--now',str(calls));self.assertIn('session optional pam_gnome_keyring.so auto_start',pam.read_text())
+                target=Path(installed['bundle'])
+                self.assertEqual(stat.S_IMODE(target.stat().st_mode),0o750)
+                self.assertEqual(stat.S_IMODE((target/'login.json').stat().st_mode),0o640)
+                self.assertEqual(stat.S_IMODE((target/'runtime/wallpaper-lab').stat().st_mode),0o750)
+                self.assertEqual(stat.S_IMODE((base/'installed.json').stat().st_mode),0o600)
+                self.assertIn('python3 -I ',config.read_text())
+                before=config.read_bytes();config.write_text('external change')
+                with self.assertRaisesRegex(ValueError,'configuration changed'):d.rollback()
+                config.write_bytes(before)
+                alias.unlink();alias.symlink_to('/usr/lib/systemd/system/sddm.service')
+                with self.assertRaisesRegex(ValueError,'display manager'):d.rollback()
                 alias.unlink();alias.symlink_to('/usr/lib/systemd/system/greetd.service')
-                second=self.root/'second';second.mkdir();(second/'input.json').write_bytes(file.read_bytes());published=d.prepare(second/'input.json');d.install(Path(published['package']));updated=json.loads((base/'installed.json').read_text());self.assertEqual(updated['backup'],installed['backup']);self.assertNotEqual(updated['bundle'],installed['bundle'])
+                second=self.root/'second';second.mkdir();(second/'input.json').write_bytes(file.read_bytes());published=d.prepare(second/'input.json');d.install(Path(published['package']),published['sha256']);updated=json.loads((base/'installed.json').read_text());self.assertEqual(updated['backup'],installed['backup']);self.assertNotEqual(updated['bundle'],installed['bundle'])
                 self.assertEqual(pam.read_text().count('auth optional pam_gnome_keyring.so'),1);applied=pam.read_bytes();pam.write_bytes(applied+b'# external edit\n');
-                with self.assertRaises(ValueError):d.restore(Path(updated['backup']))
-                self.assertTrue((base/'installed.json').exists());pam.write_bytes(applied);d.restore(Path(updated['backup']));self.assertEqual(config.read_text(),'old config');self.assertEqual(os.readlink(alias),'/usr/lib/systemd/system/sddm.service');self.assertFalse((base/'installed.json').exists());self.assertEqual(pam.read_bytes(),original_pam)
+                with self.assertRaises(ValueError):d.rollback()
+                self.assertTrue((base/'installed.json').exists());pam.write_bytes(applied);d.rollback();self.assertEqual(config.read_text(),'old config');self.assertEqual(os.readlink(alias),'/usr/lib/systemd/system/sddm.service');self.assertFalse((base/'installed.json').exists());self.assertEqual(pam.read_bytes(),original_pam)
+                third=self.root/'third';third.mkdir();(third/'input.json').write_bytes(file.read_bytes());retry=d.prepare(third/'input.json')
+                write=d.atomic
+                def fail_receipt(path,*args,**kwargs):
+                    if path==base/'installed.json':raise OSError('receipt failure')
+                    return write(path,*args,**kwargs)
+                with patch.object(d,'atomic',side_effect=fail_receipt):
+                    with self.assertRaisesRegex(OSError,'receipt failure'):d.install(Path(retry['package']),retry['sha256'])
+                self.assertEqual(config.read_text(),'old config');self.assertEqual(pam.read_bytes(),original_pam)
+                self.assertFalse((base/'installed.json').exists());self.assertFalse((base/'current').is_symlink())
+                self.assertEqual(os.readlink(alias),'/usr/lib/systemd/system/sddm.service')
     def test_compositor_geometry(self):
         bundle=self.root/'bundle';bundle.mkdir();(bundle/'login.json').write_text(json.dumps({'monitors':[{'name':'DP-1','width':2560,'height':1440,'refreshRate':144.00301,'x':1920,'y':0,'scale':1,'transform':0}]}))
         text=s.compositor_config(bundle,'/usr/bin/example');self.assertIn('2560x1440@144.003',text);self.assertIn('xwayland={enabled=false}',text);self.assertIn('hyprland.start',text);self.assertIn('1920x0',text);self.assertIn('enforce_permissions=true',text);self.assertIn('"screencopy", "deny"',text)

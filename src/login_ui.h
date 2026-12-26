@@ -328,8 +328,32 @@ static void LoginGrid(Rectangle area){
   if(Hot(card,supported)&&CheckCollisionPointRec(GetMousePosition(),grid)&&IsMouseButtonPressed(MOUSE_BUTTON_LEFT))lab_login_select(i);}
  EndScissorMode();int move=PageFooter(area,loginPage,pages,false);if(move){loginPage=move==2?1:loginPage+move;loginScroll=0;}
 }
+static void LoginReview(Rectangle area,int review){
+ bool restore=review==2;
+ const char* action=restore?lab_tr("Ripristina login"):lab_tr("Applica al prossimo avvio");
+ float width=fminf(670,area.width-56),x=area.x+(area.width-width)*.5f,y=area.y+32;
+ ClippedText(action,(Rectangle){x,y,width,32},20,AppTheme.text);y+=48;
+ const char* impact=restore?lab_tr("Al prossimo avvio verranno ripristinati il gestore di accesso precedente e i file originali. La sessione resta aperta."):
+  lab_tr("Al prossimo avvio greetd sostituirà il gestore di accesso. Salveremo una copia dei file originali. PAM può cambiare per sbloccare il portachiavi. La sessione resta aperta.");
+ y+=TextLines(impact,x,y,width,15,8,AppTheme.text)+20;
+ if(!restore){
+  ClippedText(lab_login_summary(),(Rectangle){x,y,width,24},15,AppTheme.border);y+=34;
+  y+=TextLines(lab_tr("Usa solo sfondi affidabili. Il sistema copierà sfondi, font, nome utente e sessione per il login."),x,y,width,14,6,muted)+12;
+ }
+ const char* paths[]={"/etc/greetd/config.toml  ·  /etc/pam.d/greetd","/etc/systemd/system/display-manager.service","/usr/local/lib/wallpaper-lab-login/backups"};
+ for(int i=0;i<3;i++)y+=TextLines(paths[i],x,y,width,13,2,muted)+4;
+ y+=18;
+ float half=(width-12)/2;
+ if(Button((Rectangle){x,y,half,40},lab_tr("Annulla"),false,true)||IsKeyPressed(KEY_ESCAPE))lab_login_confirm(0);
+ else if(DangerButton((Rectangle){x+half+12,y,half,40},action,true))lab_login_confirm(1);
+}
 static void LoginWorkspace(Rectangle area){
- const char* tabs[]={lab_tr("Sfondi"),lab_tr("Editor UI di login")};float tx=area.x+16;for(int i=0;i<2;i++){float width=fminf((area.width-48)/2,UiMeasure(tabs[i],15)+64);loginTabs[i]=(Rectangle){tx,area.y+8,width,36};if(NavigationItem(loginTabs[i],i?UI_CUSTOM:UI_LIBRARY,tabs[i],loginTab==i,true,true)){loginTab=i;loginInspectorScroll=0;choiceOpen=-1;loginSearching=false;loginEditing=-1;loginPresetEditing=false;colorPickerOpen=-1;}tx+=width+16;}
+ if(lab_login_review()){LoginReview(area,lab_login_review());return;}
+ static bool active=false;static double nextCheck=0;
+ if(GetTime()>=nextCheck){active=lab_login_system_active();nextCheck=GetTime()+2;}
+ float reserved=active?210:0;
+ if(active&&Button((Rectangle){area.x+area.width-210,area.y+8,194,36},lab_tr("Ripristina login"),false,!lab_login_busy())){lab_login_restore();return;}
+ const char* tabs[]={lab_tr("Sfondi"),lab_tr("Editor UI di login")};float tx=area.x+16;for(int i=0;i<2;i++){float width=fminf((area.width-48-reserved)/2,UiMeasure(tabs[i],15)+64);loginTabs[i]=(Rectangle){tx,area.y+8,width,36};if(NavigationItem(loginTabs[i],i?UI_CUSTOM:UI_LIBRARY,tabs[i],loginTab==i,true,true)){loginTab=i;loginInspectorScroll=0;choiceOpen=-1;loginSearching=false;loginEditing=-1;loginPresetEditing=false;colorPickerOpen=-1;}tx+=width+16;}
  int selected=lab_login_selected();Rectangle body={area.x,area.y+56,area.width,area.height-116};float side=Clamp(inspectorSize+12,300,fminf(460,area.width*.43));Rectangle main={body.x+12,body.y,body.width-side-26,body.height};
  if(!loginTab){float top=main.y+LoginPresets(main,false);memset(loginOutputTabs,0,sizeof(loginOutputTabs));if(!strcmp(lab_login_text("/mode"),"single")){int count=fminf(lab_monitor_count(),32);float width=fminf(180,(main.width-6*(count-1))/fmaxf(1,count));for(int i=0;i<count;i++){loginOutputTabs[i]=(Rectangle){main.x+i*(width+6),top,width,32};if(Button(loginOutputTabs[i],lab_monitor_name(i),i==LoginOutputIndex("/output"),true)){lab_login_set_text("/output",lab_monitor_name(i));loginPage=1;loginScroll=0;}}top+=40;}
   float height=loginFiltersOpen?fminf(108,main.height*.18f):fminf(160,main.height*.26f);LoginCanvas((Rectangle){main.x+8,top,main.width-16,height},false);top+=height+12;LoginGrid((Rectangle){main.x,top,main.width,main.y+main.height-top});
@@ -352,6 +376,6 @@ static void LoginWorkspace(Rectangle area){
   return;
  }
  if(Button(loginPublishButton,lab_tr("Applica al prossimo avvio"),false,selected>=0&&!lab_login_busy()))lab_login_publish();
- ClippedText(lab_tr(lab_login_notice()),(Rectangle){area.x+510,y+6,fmaxf(0,area.width-530),26},12,muted);
+ TextLines(lab_tr(lab_login_notice()),area.x+510,y+4,fmaxf(0,area.width-530),12,2,muted);
 }
 static void LoginGeometry(FILE* f){fprintf(f,",\"login_copy_library\":[%.1f,%.1f]",loginCopyLibrary.x+loginCopyLibrary.width/2,loginCopyLibrary.y+loginCopyLibrary.height/2);fprintf(f,",\"color_picking\":%d",colorPickerPicking);fprintf(f,",\"login_presets\":");GeometryCenters(f,loginPresetControls,4);fprintf(f,",\"login_palette\":");GeometryCenters(f,loginPaletteButtons,2);fprintf(f,",\"login_sections\":");GeometryCenters(f,loginSectionRows,8);fprintf(f,",\"color_rgb_inputs\":");GeometryCenters(f,colorPickerInputs,3);fprintf(f,",\"login_color_buttons\":");GeometryCenters(f,loginColorButtons,24);fprintf(f,",\"color_eye\":[%.1f,%.1f]",colorPickerEye.x+colorPickerEye.width/2,colorPickerEye.y+colorPickerEye.height/2);fprintf(f,",\"login_position_size\":[%.0f,%.0f]",loginCoordinateSize.x,loginCoordinateSize.y);fprintf(f,",\"login_inspector\":[%.1f,%.1f,%.1f,%.1f],\"login_color\":{\"open\":%d,\"swatch\":[%.1f,%.1f],\"square\":[%.1f,%.1f,%.1f,%.1f]}",loginInspectorArea.x,loginInspectorArea.y,loginInspectorArea.width,loginInspectorArea.height,colorPickerOpen,colorPickerSwatch.x+colorPickerSwatch.width/2,colorPickerSwatch.y+18,colorPickerBox.x,colorPickerBox.y,colorPickerBox.width,colorPickerBox.height);fprintf(f,",\"login_filter\":[%.1f,%.1f],\"login_filters_open\":%s,\"login_search_focus\":%s,\"login_reset\":",loginFilterBox.x+18,loginFilterBox.y+18,loginFiltersOpen?"true":"false",loginSearching?"true":"false");GeometryCenters(f,loginResetButtons,2);fprintf(f,",\"login_text_fields\":");GeometryCenters(f,loginTextBoxes,24);fprintf(f,",\"login_available\":%d,\"login_unsupported\":%d,\"login_search\":[%.1f,%.1f]",loginAvailableCount,loginUnsupportedCount,loginSearchBox.x+loginSearchBox.width/2,loginSearchBox.y+loginSearchBox.height/2);fprintf(f,",\"login_tab\":%d,\"login_enabled\":%s,\"login_selected\":%d,\"login_revision\":%u,\"login_tabs\":",loginTab,lab_login_enabled()?"true":"false",lab_login_selected(),lab_login_revision());GeometryCenters(f,loginTabs,2);fprintf(f,",\"login_inspector_tabs\":");GeometryCenters(f,loginInspectorTabs,2);fprintf(f,",\"login_modes\":");GeometryCenters(f,loginModes,3);fprintf(f,",\"login_outputs\":");GeometryCenters(f,loginOutputTabs,fminf(lab_monitor_count(),32));fprintf(f,",\"login_widgets\":");GeometryCenters(f,loginWidgetRects,3);fprintf(f,",\"login_preview\":[%.1f,%.1f],\"login_publish\":[%.1f,%.1f],\"login_cards\":[",loginPreviewButton.x+loginPreviewButton.width/2,loginPreviewButton.y+18,loginPublishButton.x+loginPublishButton.width/2,loginPublishButton.y+18);for(int n=0;n<loginCardCount;n++){Rectangle r=loginCards[n];fprintf(f,"%s{\"index\":%d,\"rect\":[%.1f,%.1f,%.1f,%.1f]}",n?",":"",loginCardIndices[n],r.x,r.y,r.width,r.height);}fprintf(f,"]");}

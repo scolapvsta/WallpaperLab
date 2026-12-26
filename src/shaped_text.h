@@ -17,6 +17,24 @@ static PangoFontDescription* TextDescription(int size,const char* family){
  pango_font_description_set_weight(font,face);
  return font;
 }
+// Only the active editor needs layout geometry. Reuse its Pango layout
+// independently of the measurement cache and any raylib texture eviction.
+static PangoLayout* EditorLayout(const char* text,int size){
+ static PangoLayout* layout;
+ static int revision=-1,fontSize=-1;
+ if(!layout){
+  PangoContext* context=pango_font_map_create_context(pango_cairo_font_map_get_default());
+  layout=pango_layout_new(context);g_object_unref(context);
+  pango_layout_set_single_paragraph_mode(layout,TRUE);
+ }
+ if(revision!=lab_font_revision()||fontSize!=size){
+  PangoFontDescription* font=TextDescription(size,lab_font_family());
+  pango_layout_set_font_description(layout,font);pango_font_description_free(font);
+  revision=lab_font_revision();fontSize=size;
+ }
+ if(strcmp(pango_layout_get_text(layout),text))pango_layout_set_text(layout,text,-1);
+ return layout;
+}
 // Measurement never allocates a raylib image, texture or GL upload.
 static int MeasureShaped(const char* text,int size){
  const char* family=lab_font_family();uint64_t hash=TextHash(text,size,family);TextMeasure* c=&textMeasures[hash&8191];int revision=lab_font_revision();

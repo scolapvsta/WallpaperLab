@@ -38,11 +38,13 @@ inline std::vector<std::string> awwwArgs(const Item& item,const json& prefs,cons
  return args;
 }
 inline json importAwwwHook(const std::string& hook){
+ // Limit recursive regex matching and reject commands that cannot round-trip through exec.
+ if(hook.size()>4096||hook.find('\0')!=std::string::npos)throw std::runtime_error("Unsupported awww option in Caelestia hook");
  std::smatch match;
  if(!std::regex_match(hook,match,std::regex(R"(^\s*awww\s+img\s+["']?\$WALLPAPER_PATH["']?\s+([\s\S]*)$)")))throw std::runtime_error("Caelestia wallpaper hook must begin with awww img and WALLPAPER_PATH");
  auto command=std::regex_replace(match[1].str(),std::regex(R"(\$\(hyprctl\s+cursorpos\s*\|\s*tr\s+-d\s+' '\s*\))"),"cursor");
  auto end=command.find("&&");std::string after=end==std::string::npos?"":command.substr(end+2);command=command.substr(0,end);
- json prefs={{"wallpaper_backend",1},{"awww_transition",1},{"awww_step",2},{"awww_duration",3000},{"awww_fps",30},{"awww_position",1},{"awww_invert_y",false},{"awww_angle",45},{"wallpaper_post_hook",after},{"wallpaper_post_hook_enabled",!after.empty()}};
+ json prefs={{"wallpaper_backend",1},{"awww_transition",1},{"awww_step",2},{"awww_duration",3000},{"awww_fps",30},{"awww_position",1},{"awww_invert_y",false},{"awww_angle",45},{"wallpaper_post_hook",after},{"wallpaper_post_hook_enabled",false},{"wallpaper_post_hook_opt_in_v2",true}};
  std::istringstream input(command);std::string key,value;
  while(input>>key){
   if(key=="--invert-y"){prefs["awww_invert_y"]=true;continue;}
@@ -95,8 +97,17 @@ inline void runWallpaperPostHook(const Item& item,const json& prefs){
  if(!usesAwww(item,prefs)||!prefs.value("wallpaper_post_hook_enabled",false))return;
  auto hook=prefs.value("wallpaper_post_hook",std::string());if(hook.empty())return;
  try{
-  auto result=capture({"/bin/sh","-c","export WALLPAPER_PATH=\"$1\"\n(\n"+hook+"\n) >\"$2\" 2>&1\npost_hook_status=$?\nprintf '%s' \"$post_hook_status\"\n","wallpaper-lab-post-hook",awwwImage(item).string(),(stateDir()/"post-hook.log").string()});
-  writeJson(stateDir()/"post-hook-status.json",{{"ok",!result.empty()&&result[0]=="0"}});
- }catch(const std::exception& e){std::ofstream log(stateDir()/"post-hook.log");log<<e.what();}
+  // Keep the command output under capture's byte and time limits. Append the
+  // subshell's status after its output so failures still have a useful log.
+  auto result=capture({"/bin/sh","-c","export WALLPAPER_PATH=\"$1\"\n(\n"+hook+"\n) 2>&1\nprintf '\\n%d' \"$?\"\n","wallpaper-lab-post-hook",awwwImage(item).string()});
+  auto end=result.empty()?std::string::npos:result[0].rfind('\n');
+  bool ok=end!=std::string::npos&&result[0].substr(end+1)=="0";
+  writePrivateFile(stateDir()/"post-hook.log",end==std::string::npos
+      ?"Post-hook failed or exceeded its time or output limit\n":result[0].substr(0,end));
+  writeJson(stateDir()/"post-hook-status.json",{{"ok",ok}});
+ }catch(const std::exception& e){
+  try{writeJson(stateDir()/"post-hook-status.json",{{"ok",false}});writePrivateFile(stateDir()/"post-hook.log",e.what());}
+  catch(...){} // A logging failure must never invalidate a working wallpaper.
+ }
 }
 }

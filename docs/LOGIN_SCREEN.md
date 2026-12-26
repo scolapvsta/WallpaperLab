@@ -1,6 +1,6 @@
 # Native login screen (experimental)
 
-Beta 0.31.1-beta.1 includes the native editor previously labeled 2.0–2.5.1, which replaced the SDDM preview experiment. Wallpaper Lab supplies
+Beta 0.32.0-beta.1 includes the native editor previously labeled 2.0–2.5.1, which replaced the SDDM preview experiment. Wallpaper Lab supplies
 its own editor, native wallpaper rendering, widgets and login controls. greetd
 provides PAM authentication and session startup; Hyprland provides the dedicated
 pre-login Wayland compositor. The normal desktop launcher is not required at boot.
@@ -274,10 +274,40 @@ not read keyring contents or change keyring passwords. Rollback restores the
 original PAM file and refuses to overwrite later external changes. The installed Wayland sessions under `/usr/share/wayland-sessions`
 provide the desktop choices; this version does not launch X11 sessions.
 
+### Install the trusted login component
+
+Preview and desktop rendering require no privileged component. Publication and
+recovery require a separate administrator installation. Use a reviewed, verified
+release **matching the installed runtime**, including any optional dependency
+libraries. Never provision from an unverified desktop user's working directory.
+Build the allowlist as an ordinary user in an administrator-controlled, private
+copy of the final runtime. Review the manifest and helper before installation.
+Use the normal system package manager or install the two reviewed files from
+that protected directory. The desktop app does not perform this step.
+
+```sh
+/usr/bin/python3 -I ./login_deploy.py admin-manifest > runtime.json
+admin=/usr/local/lib/wallpaper-lab-login/admin
+sudo install -d -o root -g root -m 0755 "$admin"
+sudo install -o root -g root -m 0644 login_deploy.py runtime.json "$admin/"
+```
+
+All ancestors must belong to root, with no symlinks or group/other write access.
+The helper uses isolated Python. Its administrator-owned manifest pins the exact
+greeter executable, supervisor, libraries and runtime resources by SHA-256.
+Repeat provisioning after updating the runtime. Missing or mismatched components
+block publication. Never elevate a helper from a desktop installation, staging
+directory or previous greeter bundle. The recovery command uses only the fixed
+helper and administrator-owned receipt, including for previous installations.
+
 ## Publishing for the next boot
 
-**Apply at next boot** first prepares a private staging bundle and then invokes
-administrator authentication. It copies:
+**Apply at next boot** prepares a private staging bundle. Review the file count,
+size, affected paths, PAM implications and backup location. Cancel to discard
+the staged copy or confirm to request administrator authentication. Only publish
+projects and fonts you trust. They will be used before authentication by the same
+greeter that displays the password form. Integrity checks do not establish that
+a scene or font is safe. Publication copies
 
 - the allowlisted app, engine/runtime dependencies, fonts and licenses;
 - the materialized selected project and installed Workshop dependencies;
@@ -289,7 +319,13 @@ properties must be imported into the selected project before publication. The
 bundle must be readable without the desktop user's home, Steam or mounted library.
 No Steam account data, credentials or unrelated library content is copied.
 
-The immutable release goes under `/usr/local/lib/wallpaper-lab-login/releases`.
+The helper checks the reviewed manifest digest and reads regular files through
+no-follow directory descriptors. The immutable release goes under
+`/usr/local/lib/wallpaper-lab-login/releases`. Its directories are 0750 and data
+files 0640, owned by root with the greeter group. Only the renderer gets execute
+permission. Backups and the installation receipt are private to root. The
+greeter has a separate writable 0700 state directory. Older release trees stay
+behind the restricted parent directory after the first new publication.
 The helper snapshots `/etc/greetd/config.toml`, the system display-manager alias
 and its own previous metadata, then enables greetd **for the next boot**. It does
 not restart SDDM/greetd or terminate the current desktop. Subsequent publications
@@ -321,14 +357,20 @@ The compositor startup deadline is 75 seconds, including a possible 30-second
 renderer attempt and native-background fallback. A graphics driver/VT/PAM failure
 can still prevent these fallbacks; they are not a replacement for a recovery TTY.
 
-Disabling **Login screen** after publication authenticates the restoration of the
-original display-manager configuration before hiding the editor. If unavailable,
-use a TTY and the backup path recorded in
-`/usr/local/lib/wallpaper-lab-login/installed.json`:
+The **Login screen** integration toggle changes editor visibility only. To
+restore the original configuration, open the editor, choose **Restore login**,
+review the affected files and confirm. If unavailable, provision the trusted
+helper as described above and run this command from a recovery TTY.
 
 ```sh
-sudo python3 /usr/local/lib/wallpaper-lab-login/current/runtime/login_deploy.py rollback /usr/local/lib/wallpaper-lab-login/backups/RELEASE_ID
+sudo /usr/bin/python3 -I /usr/local/lib/wallpaper-lab-login/admin/login_deploy.py rollback
 ```
+
+The helper obtains the original backup from its receipt, with no user-selected
+path. External changes to the alias, active release, greetd configuration or
+managed PAM entries block automated rollback and republishing. Compare the
+system files with the root-only backup recorded in
+`/usr/local/lib/wallpaper-lab-login/installed.json` before manual recovery.
 
 Rollback changes the next-boot configuration; it does not terminate a running
 session. Existing system SDDM packages and historical application settings are

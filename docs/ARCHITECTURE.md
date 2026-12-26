@@ -34,7 +34,8 @@ so the UI can close while the wallpaper continues.
 | `workshop` | Serialized Steam UGC worker, manual callbacks and bounded, cancellable HTTPS thumbnail transfers |
 | `preferences`, controller | XDG settings, locks, profiles, assignments and process lifecycle |
 | `popup`, selector UI | Four animated thumbnail layouts and favorite navigation |
-| `settings_ui` | Deferred menu selection and overlay input blocking |
+| `library_views`, `library_query` | Separate candidate and current wallpaper, cached catalog filters and Unicode matching |
+| `control_input`, `settings_navigation`, `settings_ui` | Mouse release, keyboard focus, translated section search and deferred overlay menus |
 | `shaped_text`, `i18n` | Pango/Cairo shaping, bounded text cache, Fontconfig fallback and 22 locales |
 | `local_library.hpp` | Staged media imports and metadata/thumbnail generation |
 | `caelestia_integration.hpp` | Optional asynchronous palette generation and conditional restoration |
@@ -204,15 +205,14 @@ visual rendering is paused. MPV updates volume on changes and SDL uses the same
 live volume policy. Audio capture for reactive effects is independent of mute.
 Other playback changes can reload the project.
 
-MPRIS metadata and timelines are forwarded to scene/web scripts, including those
+After explicit opt-in, MPRIS metadata and timelines are forwarded to scene scripts, including those
 initialized after metadata arrives. Timeline units are converted to seconds and
 require a known duration. Creator audio playlists are separate from system media.
 
 ## Optional Caelestia palette generation
 
 `caelestia_palette.py` selects one of four Material You generators. `--prepare`
-uses existing Python modules or installs materialyoucolor/Pillow in an XDG venv
-only when the feature is enabled. Presets are registered in the data directory;
+requires existing materialyoucolor and Pillow modules and performs no installation. Presets are registered in the data directory;
 the shell is installed separately.
 
 The controller requests a fresh frame from its own verified renderer, writes a
@@ -312,8 +312,9 @@ adapter, are shared with creator properties. Eyedropper results remain bound to
 the originating picker; cancellation never applies a color. PID/start/executable
 identity is verified before stopping the helper. UI reset backs up the draft first.
 
-`login_deploy.py` exports an independent bundle and publishes an immutable root-owned
-release. Privileged copying uses no-follow directory descriptors and hashes the
+The desktop helper exports a user-owned draft. Only the separately provisioned,
+administrator-owned `login_deploy.py` can publish the reviewed bundle. Its
+runtime allowlist is installed separately using the trusted release. Privileged copying uses no-follow directory descriptors and hashes the
 bytes actually copied. Config/service aliases have rollback snapshots. Missing optional GNOME Keyring
 PAM hooks are added when its module is installed; rollback snapshots include the
 original PAM file and detect external modifications. Activation

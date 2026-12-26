@@ -18,6 +18,7 @@ std::vector<fs::path> steamLibraries();
 std::vector<Item> scan(const std::vector<fs::path>& roots,bool probeVideos=false);
 std::vector<Item> scanProjects(const std::vector<fs::path>& projects,bool probeVideos=false);
 json readJson(const fs::path& path);
+void writePrivateFile(const fs::path& path, const std::string& data);
 void writeJson(const fs::path& path, const json& value);
 fs::path configDir();
 fs::path stateDir();

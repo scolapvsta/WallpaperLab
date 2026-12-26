@@ -1,0 +1,102 @@
+"""Opt-in real pointer/keyboard regression, always in a separate Xvfb server."""
+import argparse
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import time
+
+from renderer_readiness_media import child
+
+
+def check(app, root):
+    env = os.environ.copy()
+    config = root / 'config/wallpaper-lab'
+    config.mkdir(parents=True)
+    env.update({f'XDG_{key}_HOME': str(root / key.lower()) for key in ('CONFIG', 'STATE', 'CACHE', 'DATA')})
+    env.update(HOME=str(root), WALLPAPER_LAB_UI_STATE=str(root / 'ui'),
+               WALLPAPER_LAB_LIBRARY=str(root / 'library'), WALLPAPER_LAB_UI_READ_ONLY='1')
+    for i in range(10):
+        project = root / 'library' / str(1000+i)
+        project.mkdir(parents=True)
+        (project / 'index.html').write_text('<p>Fixture</p>')
+        (project / 'project.json').write_text(json.dumps({
+            'type':'web', 'file':'index.html', 'title':f'Wallpaper {i}'}))
+    settings = config / 'settings.json'
+    settings.write_text(json.dumps(dict(language='it', reduce_motion=True, caelestia_enabled=False)))
+
+    def read(name='ui.geometry'):
+        return json.loads((root / name).read_text())
+
+    def wait_for(predicate):
+        deadline = time.monotonic()+8
+        while time.monotonic()<deadline:
+            assert proc.poll() is None, root
+            try:
+                if predicate():
+                    return
+            except (FileNotFoundError, json.JSONDecodeError):
+                pass
+            time.sleep(.04)
+        raise AssertionError((root,read('ui'),read()['library_view']))
+
+    def event(*args):
+        return subprocess.check_output(['xdotool',*map(str,args)], text=True, timeout=5).strip()
+
+    def click(point,button=1):
+        event('mousemove','--window',window,*map(round,point),'click',button)
+
+    with child([app,'--appearance-settings'],env,root/'selector.log') as proc:
+        wait_for(lambda: read()['view_buttons'][1][0]>0)
+        window=event('search','--pid',proc.pid,'--name','Wallpaper Lab').splitlines()[-1]
+        event('windowfocus',window)
+        for view in (1,2,3):
+            click(read()['view_buttons'][view])
+            wait_for(lambda: read()['library_view']==view)
+            assert json.loads(settings.read_text())['library_view']==view
+            event('key','Escape')
+            wait_for(lambda: not read('ui')['settings'])
+            for n in (1,0,1,0):
+                x,y,w,h=read()['library_cards'][n]
+                click((x+w/2,y+h/2))
+                wait_for(lambda: read('ui')['selection']==n)
+                assert not read('ui')['detail']
+            click((x+w/2,y+h/2),3)
+            wait_for(lambda: read('ui')['detail'])
+            event('key','Escape')
+            wait_for(lambda: not read('ui')['detail'])
+            assert not (root/'state/wallpaper-lab/running.json').exists()
+            print('PASS selection, right-click, Escape, persistence',view,flush=True)
+            if view!=3:
+                click(read()['header']['settings'])
+                wait_for(lambda: read('ui')['settings'])
+        event('windowsize',window,1000,720)
+        wait_for(lambda: 0<read()['library_apply'][0]<1000)
+        event('key','Left')
+        wait_for(lambda: read('ui')['selection']==9)
+        click(read()['header']['settings'])
+        wait_for(lambda: read('ui')['settings'])
+        event('key','ctrl+f')
+        time.sleep(.25)
+        event('type','--delay',60,'Cinema')
+        wait_for(lambda: read()['settings_tabs'][4]==[0,0] and read()['settings_tabs'][3][0]>0)
+        event('key','Escape')
+        wait_for(lambda: read()['settings_tabs'][4][0]>0)
+        print('PASS small window, arrows, localized settings search and reset')
+
+
+if __name__=='__main__':
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--app',type=Path,required=True)
+    parser.add_argument('--output',type=Path,required=True)
+    args=parser.parse_args()
+    args.output.mkdir(parents=True,exist_ok=True)
+    root=Path(tempfile.mkdtemp(dir=args.output.resolve(),prefix='input-'))
+    env={k:v for k,v in os.environ.items() if not k.startswith('WALLPAPER_LAB_') and k not in
+         ('DISPLAY','WAYLAND_DISPLAY','HYPRLAND_INSTANCE_SIGNATURE','SWAYSOCK','XAUTHORITY')}
+    env.update(XDG_SESSION_TYPE='x11',LIBGL_ALWAYS_SOFTWARE='1')
+    subprocess.run(['xvfb-run','-a','-s','-screen 0 1600x1000x24',sys.executable,'-B','-c',
+                    'import sys;from pathlib import Path;from library_input import check;check(*map(Path,sys.argv[1:]))',
+                    args.app.resolve(),root],cwd=Path(__file__).parent,env=env,check=True)

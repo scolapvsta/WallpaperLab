@@ -3,6 +3,11 @@
 import argparse,json,os,pathlib,subprocess,sys
 from PIL import Image
 p=argparse.ArgumentParser();p.add_argument('--helper',type=pathlib.Path,required=True);p.add_argument('--output',type=pathlib.Path,required=True);a=p.parse_args();out=a.output.resolve();out.mkdir(parents=True,exist_ok=True);env=os.environ|{'XDG_DATA_HOME':str(out/'data'),'XDG_STATE_HOME':str(out/'state'),'XDG_CACHE_HOME':str(out/'cache')};results={}
+missing = subprocess.run([sys.executable, '-S', str(a.helper.resolve()), '--prepare'],
+                         env=env | {'XDG_DATA_HOME':str(out/'missing')}, capture_output=True, text=True, timeout=5)
+assert missing.returncode != 0 and 'materialyoucolor' in missing.stderr and 'Pillow' in missing.stderr
+assert not (out/'missing/wallpaper-lab/integrations/caelestia').exists()
+results['missing_dependencies_leave_no_environment'] = True
 for name,color in [('red','#df3455'),('blue','#246dc0')]:Image.new('RGB',(512,288),color).save(out/(name+'.png'))
 ready=json.loads(subprocess.check_output([sys.executable,str(a.helper.resolve()),'--prepare'],env=env,text=True));assert pathlib.Path(ready['python']).exists();assert(out/'data/wallpaper-lab/integrations/caelestia/presets.json').is_file()
 for mode in ['dark','light']:

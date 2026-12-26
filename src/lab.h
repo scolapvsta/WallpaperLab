@@ -3,6 +3,8 @@
 extern "C" {
 #endif
 const char* lab_tr(const char* key);
+const char* lab_commit(void);
+const char* lab_diagnostics_path(void);
 int lab_language_count(void);
 const char* lab_language_name(int i);
 const char* lab_font_family(void);
@@ -96,6 +98,9 @@ const char* lab_login_notice(void);
 int lab_login_system_active(void);
 int lab_login_restore(void);
 int lab_login_publish(void);
+int lab_login_review(void);
+const char* lab_login_summary(void);
+int lab_login_confirm(int proceed);
 int lab_caelestia_available();
 const char* lab_caelestia_status();
 void lab_cancel_switcher_preview();

@@ -4,12 +4,14 @@ static void loginChangedNow(){loginDirty=true;loginChanged=std::chrono::steady_c
 int lab_login_enabled(){try{ensureLogin();return loginDocument.value("enabled",false);}catch(...){return 0;}}
 unsigned lab_login_revision(){ensureLogin();return loginRevision;}
 int lab_login_system_active(){if(getenv("WALLPAPER_LAB_UI_READ_ONLY"))return 0;try{return fs::read_symlink("/etc/systemd/system/display-manager.service").filename()=="greetd.service"&&fs::exists("/usr/local/lib/wallpaper-lab-login/installed.json");}catch(...){return 0;}}
+static json loginReview;
+int lab_login_review(){return loginReview.is_null()?0:loginReview.contains("package")?1:2;}
 int lab_login_restore(){
-    if(getenv("WALLPAPER_LAB_UI_READ_ONLY"))return 0;
-    if(loginJob.valid())return 0;loginNotice="Attendi la fine del caricamento";
-    loginJob=std::async(std::launch::async,[]{auto installed=readJson("/usr/local/lib/wallpaper-lab-login/installed.json");auto helper=fs::read_symlink("/proc/self/exe").parent_path()/"login_deploy.py";auto response=capture({"pkexec","/usr/bin/python3",helper.string(),"rollback",installed.at("backup")},true);if(response.empty()||response.front().empty())throw std::runtime_error("Native login restoration failed");auto result=json::parse(response.front());if(!result.value("ok",false))throw std::runtime_error(result.value("error",std::string("Native login restoration failed")));result["disable"]=true;return result;});return 1;
+    if(getenv("WALLPAPER_LAB_UI_READ_ONLY")||loginJob.valid()||lab_login_review()||!lab_login_system_active())return 0;
+    loginReview={{"restore",true}};
+    return 1;
 }
-int lab_login_enable(int enabled){if(!enabled&&lab_login_system_active())return lab_login_restore();return guarded([&]{ensureLogin();loginDocument["enabled"]=bool(enabled);loginChangedNow();login::save(loginDocument);loginDirty=false;});}
+int lab_login_enable(int enabled){return guarded([&]{ensureLogin();if(!enabled)lab_login_confirm(0);loginDocument["enabled"]=bool(enabled);loginChangedNow();login::save(loginDocument);loginDirty=false;});}
 static bool loginPackagesMissing(){
     return access("/usr/bin/greetd",X_OK)!=0||access("/usr/bin/agreety",X_OK)!=0;
 }
@@ -208,24 +210,65 @@ int lab_login_preview(int windowed){
         }catch(...){stop(process);int status;waitpid(pid,&status,WNOHANG);throw;}
     });return 1;
 }
+static LoginScratch loginReviewScratch;
+static json loginInvoke(const std::vector<std::string>& args){
+    auto response=capture(args,true);
+    if(response.empty()||response.front().empty())throw std::runtime_error("Native login publication failed");
+    auto result=json::parse(response.front());
+    if(!result.value("ok",false))throw std::runtime_error(result.value("error",std::string("Native login publication failed")));
+    return result;
+}
 int lab_login_publish(){
-    if(getenv("WALLPAPER_LAB_UI_READ_ONLY"))return 0;
-    if(loginJob.valid())return 0;int selected=lab_login_selected();if(selected<0||!lab_login_save())return 0;
+    if(getenv("WALLPAPER_LAB_UI_READ_ONLY")||loginJob.valid()||lab_login_review())return 0;
+    int selected=lab_login_selected();if(selected<0||!lab_login_save())return 0;
     auto config=loginDocument;auto item=items[selected];auto desktop=settings;auto outputs=monitors;auto catalog=items;loginNotice="Attendi la fine del caricamento";
     loginJob=std::async(std::launch::async,[config,item,desktop,outputs,catalog]{
         auto helper=fs::read_symlink("/proc/self/exe").parent_path()/"login_deploy.py";
-        auto invoke=[&](std::vector<std::string> args){
-            auto response=capture(args,true);
-            if(response.empty()||response.front().empty())throw std::runtime_error("Native login publication failed");
-            auto result=json::parse(response.front());
-            if(!result.value("ok",false))throw std::runtime_error(result.value("error",std::string("Native login publication failed")));
-            return result;
-        };
-        invoke({"/usr/bin/python3",helper.string(),"check"});
+        login::adminHelper();
+        loginInvoke({"/usr/bin/python3","-I",helper.string(),"check"});
         auto file=login::prepare(config,item,desktop,outputs,catalog);
         LoginScratch scratch{file.parent_path()};
-        auto prepared=invoke({"/usr/bin/python3",helper.string(),"prepare",file.string()});
-        auto result=invoke({"pkexec","/usr/bin/python3",helper.string(),"install",prepared.at("package")});result["draft"]=config;return result;});return 1;
+        auto prepared=loginInvoke({"/usr/bin/python3","-I",helper.string(),"prepare",file.string()});
+        prepared["draft"]=config;
+        prepared["directory"]=scratch.dir.string();
+        scratch.dir.clear();
+        return prepared;
+    });
+    return 1;
+}
+const char* lab_login_summary(){
+    static std::string summary;
+    if(lab_login_review()!=1)return "";
+    std::ostringstream line;
+    line<<lab_tr("File")<<"  "<<loginReview.value("count",0)<<"    ·    "<<std::fixed<<std::setprecision(1)<<loginReview.value("bytes",0.0)/1048576.0<<" MiB";
+    summary=line.str();
+    return summary.c_str();
+}
+int lab_login_confirm(int proceed){
+    if(!lab_login_review()||loginJob.valid())return 0;
+    json review;
+    review.swap(loginReview);
+    auto scratch=std::make_shared<LoginScratch>();
+    scratch->dir.swap(loginReviewScratch.dir);
+    loginNotice.clear();
+    if(!proceed||getenv("WALLPAPER_LAB_UI_READ_ONLY"))return 0;
+    if(review.contains("draft")&&review.at("draft")!=loginDocument){
+        loginNotice="Bozza salvata. Applica per aggiornare il login all’avvio.";
+        return 0;
+    }
+    loginNotice="Attendi la fine del caricamento";
+    loginJob=std::async(std::launch::async,[review,scratch]{
+        std::vector<std::string> command={"/usr/bin/pkexec","--disable-internal-agent","/usr/bin/python3","-I",login::adminHelper().string()};
+        if(review.contains("restore")){
+            command.push_back("rollback");
+            return loginInvoke(command);
+        }
+        command.insert(command.end(),{"install",review.at("package").get<std::string>(),review.at("sha256").get<std::string>()});
+        auto result=loginInvoke(command);
+        result["draft"]=review.at("draft");
+        return result;
+    });
+    return 1;
 }
 void lab_login_poll(){
     pollLoginStill();
@@ -237,11 +280,18 @@ void lab_login_poll(){
                 loginDependencyCheck={};
                 loginNotice="Dipendenze installate. Applica per attivare il login.";
             }
+            else if(result.contains("package")){
+                loginReviewScratch.dir=result.at("directory").get<std::string>();
+                loginReview=std::move(result);
+                loginNotice.clear();
+            }
             else if(result.contains("preview")){lab_login_stop_preview();loginPreviewProcess=result["preview"];loginPreviewDirectory=result["directory"].get<std::string>();loginNotice="Anteprima";}
-            else{if(result.value("disable",false)){loginDocument["enabled"]=false;loginChangedNow();lab_login_save();}loginNotice=result.value("next_boot",false)?(result.value("draft",json::object())==loginDocument?"Login salvato per il prossimo avvio.":"Bozza salvata. Applica per aggiornare il login all’avvio."):"Modifiche applicate e salvate.";writeJson(stateDir()/"login-screen/publication.json",result);}}
+            else{loginNotice=result.value("next_boot",false)?(result.value("draft",json::object())==loginDocument?"Login salvato per il prossimo avvio.":"Bozza salvata. Applica per aggiornare il login all’avvio."):"Modifiche applicate e salvate.";result.erase("draft");writeJson(stateDir()/"login-screen/publication.json",result);}}
         catch(const std::exception& e){
             errorMessage=e.what();
             if(errorMessage=="Login dependency installation failed")loginNotice="Installazione non completata. Riprova.";
+            else if(errorMessage=="Missing trusted login component"||errorMessage=="Unapproved login runtime")
+                loginNotice="Installa il componente di sistema. Vedi LOGIN_SCREEN.md.";
             else if(errorMessage.starts_with("Missing login commands:")&&(errorMessage.find("greetd")!=std::string::npos||errorMessage.find("agreety")!=std::string::npos))
                 loginNotice="Installa greetd e greetd-agreety";
             else loginNotice="Operazione non riuscita. Dettagli nel registro.";

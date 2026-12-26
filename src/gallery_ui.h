@@ -50,12 +50,12 @@ static bool GalleryTool(Rectangle box, UiIcon icon, bool favorite, float pulse) 
     if(icon==UI_STAR)StarIcon(center,8.5f+2.5f*sinf(pulse*PI),ink,favorite);
     else Icon(icon,center,ink,false);
     if(hot)SetMouseCursor(MOUSE_CURSOR_POINTING_HAND);
-    return hot && IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
+    return ControlActivated(box,hot,!applying);
 }
 
 static void GalleryCaption(int i, Rectangle r, bool selected, bool backing) {
     int x=roundf(r.x)+2, y=roundf(r.y+r.height)+10, width=(int)r.width-4;
-    int height=TextLines(lab_title(i),x,y,width,17,2,selected?AppTheme.border:AppTheme.text);
+    int height=TextLines(lab_title(i),x,y,width,17,2,AppTheme.text);
     y+=backing?48:height+2;
     const char* origin=!strcmp(lab_origin(i),"local")?lab_tr("Locale"):"Steam";
     const char* resolution=lab_width(i)>0?ResolutionLabel(i):"";

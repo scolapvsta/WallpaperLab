@@ -5,7 +5,7 @@
 static bool NavigationItem(Rectangle r,UiIcon icon,const char* label,bool active,bool enabled,bool sidebar){
     bool hot=Hot(r,enabled);
     bool compact=!*label;
-    Color ink=active?AppTheme.border:hot?AppTheme.text:muted;
+    Color ink=active||hot?AppTheme.text:muted;
     if(!enabled)ink=Fade(ink,.55f);
     if(hot||(active&&sidebar)){
         Color face=active?controlHover:control;
@@ -19,7 +19,7 @@ static bool NavigationItem(Rectangle r,UiIcon icon,const char* label,bool active
     Icon(icon,(Vector2){r.x+(compact?r.width/2:21),r.y+r.height/2},ink,active);
     if(!compact)ControlCaption(r,label,40,9,ink);
     if(hot)SetMouseCursor(MOUSE_CURSOR_POINTING_HAND);
-    return hot&&IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
+    return ControlActivated(r,hot,enabled);
 }
 
 static void Masthead(int sw){
@@ -63,7 +63,7 @@ static void Masthead(int sw){
         if(NavigationItem(r,icons[i],compact?"":names[i],page==destination,!applying,false)){
             ChangePage(destination);choiceOpen=-1;
         }
-        if(compact&&Hot(r,true))UiText(names[i],r.x,60,12,AppTheme.text);
+        if(compact&&(Hot(r,true)||ControlFocused(r)))UiText(names[i],r.x,60,12,AppTheme.text);
         x+=r.width+10;
     }
     if(GlyphButton(headerSettings,UI_GEAR,settingsOpen||page==2,!applying,"")){
@@ -73,7 +73,7 @@ static void Masthead(int sw){
         if(lab_stop_wallpapers())quitWallpaperLab=true;
         else snprintf(notice,sizeof(notice),"%s",lab_error());
     }
-    if(Hot(headerPower,true))UiText(lab_tr("Spegni e esci"),sw-24-UiMeasure(lab_tr("Spegni e esci"),12),61,12,muted);
+    if(Hot(headerPower,true)||ControlFocused(headerPower))UiText(lab_tr("Spegni e esci"),sw-24-UiMeasure(lab_tr("Spegni e esci"),12),61,12,muted);
     float right=headerSettings.x-20;
     if(StrawberryTheme()&&right-x>176){
         headerDecoration=(Rectangle){right-142,5,142,65};

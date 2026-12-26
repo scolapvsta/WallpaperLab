@@ -19,7 +19,10 @@ def close(w):
     proc=pathlib.Path('/proc')/str(w['pid'])
     if not proc.exists():return
     identity=(os.readlink(proc/'exe'),(proc/'stat').read_text().rsplit(')',1)[1].split()[19])
-    assert identity[0]==str(app if args.app != pathlib.Path.home()/'.local/bin/wallpaper-lab' else pathlib.Path.home()/'.local/share/wallpaper-lab/runtime/wallpaper-lab')
+    data=pathlib.Path(os.environ.get('XDG_DATA_HOME') or pathlib.Path.home()/'.local/share')/'wallpaper-lab'
+    receipt=data/'installation.json'
+    runtime=pathlib.Path(json.loads(receipt.read_text())['runtime']) if receipt.exists() else pathlib.Path.home()/'.local/share/wallpaper-lab/runtime'
+    assert identity[0]==str(app if args.app != pathlib.Path.home()/'.local/bin/wallpaper-lab' else runtime/'wallpaper-lab')
     assert identity==(os.readlink(proc/'exe'),(proc/'stat').read_text().rsplit(')',1)[1].split()[19])
     run('hyprctl','eval',f'hl.dispatch(hl.dsp.window.close({{window="pid:{w["pid"]}"}}))')
 def shot(w,name):

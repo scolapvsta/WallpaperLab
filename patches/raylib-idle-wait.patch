@@ -1,0 +1,40 @@
+diff --git a/src/platforms/rcore_desktop_glfw.c b/src/platforms/rcore_desktop_glfw.c
+index 7f8872ac..7aab39bd 100644
+--- a/src/platforms/rcore_desktop_glfw.c
++++ b/src/platforms/rcore_desktop_glfw.c
+@@ -1082,6 +1082,15 @@ void OpenURL(const char *url)
+ // Module Functions Definition: Inputs
+ //----------------------------------------------------------------------------------
+ 
++// A finite wait keeps timers and worker completions moving without spinning.
++// PollInputEvents resets edge-triggered input before GLFW delivers new events.
++static double eventWaitTimeout = 0.0;
++
++void SetEventWaitTimeout(double seconds)
++{
++    eventWaitTimeout = seconds;
++}
++
+ // Set internal gamepad mappings
+ int SetGamepadMappings(const char *mappings)
+ {
+@@ -1252,6 +1261,7 @@ void PollInputEvents(void)
+     CORE.Window.resizedLastFrame = false;
+ 
+     if (CORE.Window.eventWaiting) glfwWaitEvents();     // Wait for in input events before continue (drawing is paused)
++    else if (eventWaitTimeout > 0.0) glfwWaitEventsTimeout(eventWaitTimeout);
+     else glfwPollEvents();      // Poll input events: keyboard/mouse/window events (callbacks) -> Update keys state
+ 
+     // While window minimized, stop loop execution
+diff --git a/src/raylib.h b/src/raylib.h
+index a26b8ce6..0e3a668a 100644
+--- a/src/raylib.h
++++ b/src/raylib.h
+@@ -1012,6 +1012,7 @@ RLAPI const char *GetMonitorName(int monitor);                    // Get the hum
+ RLAPI void SetClipboardText(const char *text);                    // Set clipboard text content
+ RLAPI const char *GetClipboardText(void);                         // Get clipboard text content
+ RLAPI Image GetClipboardImage(void);                              // Get clipboard image content
++RLAPI void SetEventWaitTimeout(double seconds);                  // Desktop GLFW: wake on input or timeout, zero for polling
+ RLAPI void EnableEventWaiting(void);                              // Enable waiting for events on EndDrawing(), no automatic event polling
+ RLAPI void DisableEventWaiting(void);                             // Disable waiting for events on EndDrawing(), automatic events polling
+ 

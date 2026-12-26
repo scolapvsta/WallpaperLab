@@ -1,0 +1,22 @@
+name: Feature request
+description: Suggest an improvement to a Wallpaper Lab workflow.
+title: "[Feature] "
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: Explain what gets in the way today and who is affected.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would make this easier?
+      description: Include an example of the expected result and any workaround.
+    validations:
+      required: true
+  - type: input
+    id: context
+    attributes:
+      label: Desktop, input method, layout or media type, if relevant

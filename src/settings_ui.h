@@ -1,7 +1,8 @@
 // Deferred overlay menus: opening a choice never changes document geometry.
+static int choiceCursor=-1;static bool choiceJustOpened;
 static int choiceReserve=0;static bool choiceEnabled=true;
 static int choiceScroll=0,choicePending=-1,choiceValue=-1;
-enum {CHOICE_COUNT=132};
+enum {CHOICE_COUNT=135};
 static Rectangle choiceControls[CHOICE_COUNT],choiceRows[CHOICE_COUNT][128];static int choiceCounts[CHOICE_COUNT];
 static bool choiceWheel=false,choiceMulti=false;static bool* choiceChecks=NULL;
 static char choiceLabels[128][256];static int choiceSelected=0;static Rectangle choiceList,choiceThumb;
@@ -21,7 +22,7 @@ static bool ToggleRow(Rectangle row,const char* label,const char* state,bool val
  if(PixelTheme())DrawRectangle(center.x-8,center.y-8,16,16,thumb);
  else DrawCircleV(center,9,thumb);
  if(hot)SetMouseCursor(MOUSE_CURSOR_POINTING_HAND);
- return hot&&IsMouseButtonPressed(MOUSE_BUTTON_LEFT)?!value:value;
+ return ControlActivated(row,hot,enabled)?!value:value;
 }
 static bool SwitchToggle(Rectangle row,const char* label,bool value){return ToggleRow(row,label,NULL,value,!applying);}
 static int ToggleHeight(const char* label,const char** options,int w){
@@ -83,7 +84,7 @@ static bool ChoiceField(int id,Rectangle box,const char* label,bool enabled){
  ControlCaption(box,label,leading,26,enabled?AppTheme.text:muted);
  Chevron((Vector2){box.x+box.width-15,box.y+box.height/2},open,open?AppTheme.border:muted);
  if(hot)SetMouseCursor(MOUSE_CURSOR_POINTING_HAND);
- return hot&&IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
+ return ControlActivated(box,hot,enabled);
 }
 static int ChoiceWithSummary(int id,int x,int* py,int w,const char* label,const char** options,int count,int selected,const char* summary){
  if(count==2&&id<96&&id!=38&&id!=4&&id!=80&&id!=81&&id!=82&&id!=89&&id!=90&&id!=91)return ToggleChoice(id,x,py,w,label,options,selected);
@@ -94,7 +95,10 @@ static int ChoiceWithSummary(int id,int x,int* py,int w,const char* label,const 
  TextLines(label,x,y+(lines==2?0:8),w-cw-8,14,2,AppTheme.text);
  Rectangle box={x+w-cw,y,cw-choiceReserve,34};choiceControls[id]=box;choiceCounts[id]=count;*py+=43;
  choiceRegistering=choiceOpen<0||choiceOpen==id||!CheckCollisionPointRec(GetMousePosition(),choiceList);if(!choiceEnabled&&choiceOpen==id)choiceOpen=-1;bool clicked=ChoiceField(id,box,summary?summary:selected>=0&&selected<count?options[selected]:"—",!applying&&choiceEnabled);choiceRegistering=false;
- if(clicked){choiceOpen=choiceOpen==id?-1:id;choiceScroll=Clamp(selected-2,0,fmaxf(0,count-7));}
+ if(clicked){
+  choiceOpen=choiceOpen==id?-1:id;choiceScroll=Clamp(selected-2,0,fmaxf(0,count-7));
+  choiceJustOpened=choiceOpen==id;choiceCursor=ControlFocused(box)?(selected<0?0:selected):-1;
+ }
  if(choiceOpen==id){choiceSelected=result;choiceMulti=false;choiceChecks=NULL;for(int n=0;n<count&&n<128;n++)snprintf(choiceLabels[n],256,"%s",options[n]);}
  return result;
 }
@@ -113,6 +117,21 @@ static void MultiChoice(int id,int x,int* y,int w,const char* label,const char**
 static void ChoiceOverlay(void){
  if(choiceOpen<0)return;
  int id=choiceOpen,count=choiceCounts[id],visible=fminf(7,count);Rectangle box=choiceControls[id];
+ if(count<1){choiceOpen=-1;return;}
+ bool confirm=false;
+ if(!choiceJustOpened&&!recordingKey){
+  bool tab=IsKeyPressed(KEY_TAB),reverse=IsKeyDown(KEY_LEFT_SHIFT)||IsKeyDown(KEY_RIGHT_SHIFT);
+  int move=EditKey(KEY_UP)||(tab&&reverse)?-1:EditKey(KEY_DOWN)||tab?1:0;
+  if(IsMouseButtonPressed(MOUSE_BUTTON_LEFT)||GetMouseWheelMove())choiceCursor=-1;
+  if(move||IsKeyPressed(KEY_HOME)||IsKeyPressed(KEY_END)){
+   if(choiceCursor<0)choiceCursor=choiceSelected<0?0:choiceSelected;
+   choiceCursor=IsKeyPressed(KEY_HOME)?0:IsKeyPressed(KEY_END)?count-1:(choiceCursor+move+count)%count;
+   if(choiceCursor<choiceScroll)choiceScroll=choiceCursor;
+   if(choiceCursor>=choiceScroll+visible)choiceScroll=choiceCursor-visible+1;
+  }
+  confirm=choiceCursor>=0&&(IsKeyPressed(KEY_ENTER)||IsKeyPressed(KEY_KP_ENTER)||IsKeyPressed(KEY_SPACE));
+ }
+ choiceJustOpened=false;
  float menuWidth=fmaxf(box.width,240);if(id==4||id==80||id==81||id==91||id==124||id==125||id==126)for(int n=0;n<count;n++)menuWidth=fmaxf(menuWidth,UiMeasure(choiceLabels[n],14)+44);menuWidth=fminf(menuWidth,GetScreenWidth()-16);
  choiceList=(Rectangle){box.x,box.y+box.height+4,menuWidth,visible*34+8};choiceList.x=Clamp(choiceList.x,8,GetScreenWidth()-choiceList.width-8);if(choiceList.y+choiceList.height>GetScreenHeight()-12)choiceList.y=box.y-choiceList.height-4;
  Color oldSurface=surface,oldControl=control,oldHover=controlHover,oldLine=lineColor;surface.a=control.a=controlHover.a=lineColor.a=255;
@@ -126,7 +145,8 @@ static void ChoiceOverlay(void){
   ControlCaption(row,choiceLabels[i],leading,active?32:8,active?AppTheme.border:AppTheme.text);
   if(active)Icon(UI_CHECK,(Vector2){row.x+row.width-14,row.y+16},AppTheme.border,true);
   if(hot)SetMouseCursor(MOUSE_CURSOR_POINTING_HAND);
-  if(hot&&IsMouseButtonPressed(MOUSE_BUTTON_LEFT)){choicePending=id;choiceValue=i;if(!choiceMulti)choiceOpen=-1;}
+  if(choiceCursor==i)ControlRing(row);
+  if(ControlActivated(row,hot,true)||(confirm&&choiceCursor==i)){choicePending=id;choiceValue=i;if(!choiceMulti)choiceOpen=-1;}
 
 
  }

@@ -268,28 +268,7 @@ static const char *get_home_dir()
     return home ? home : ".";
 }
 
-const char* stristr(const char* haystack, const char* needle)
-{
-    if (!needle || !*needle)
-    {
-        return haystack;
-    }
-    for (; *haystack; ++haystack)
-    {
-        const char* h = haystack;
-        const char* n = needle;
-        while (*h && *n && (tolower((unsigned char)*h) == tolower((unsigned char)*n)))
-        {
-            h++;
-            n++;
-        }
-        if (!*n)
-        {
-            return haystack;
-        }
-    }
-    return NULL;
-}
+#include "library_filter.h"
 
 void TriggerParticleBurst(Vector2 pos)
 {

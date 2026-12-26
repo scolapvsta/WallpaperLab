@@ -50,10 +50,26 @@ not included in the source repository or application runtime.
 | `engine-transition-handoff.patch` | Per-output captures and synchronized controller/renderer handoff |
 | `engine-compositor-transitions.patch` | RGBA composition and antialiased iris |
 | `engine-live-audio-mute.patch` | Live CEF/MPV audio mute |
+| `engine-zoom-out.patch` | Extended wallpaper scale range |
 | `engine-output-hotplug.patch` | Wayland output removal and reconnection |
 | `engine-visible-fullscreen.patch` | Fullscreen pause limited to fullscreen windows shown on the renderer's outputs (Hyprland) |
 | `engine-fullscreen-policy.patch` | Preserve focused-window and app-exclusion policies in Hyprland output filtering |
+| `engine-native-login.patch` | Native greeter rendering |
+| `engine-native-login-refinements.patch` | Login controls and rendering refinements |
+| `engine-login-session-menu.patch` | Desktop session selection |
+| `engine-efficient-rendering.patch` | Rendering efficiency and idle behavior |
+| `engine-render-quality.patch` | Internal resolution and scaling |
+| `engine-gpu-budget.patch` | Reduced GPU workload |
+| `engine-login-responsive.patch` | Responsive greeter layout |
+| `engine-session-audio.patch` | Session audio control |
+| `engine-startup-frame.patch` | Startup frame capture and presentation |
+| `engine-startup-outputs.patch` | Output-specific startup frames |
+| `engine-login-hotplug.patch` | Login monitor connection changes |
+| `engine-readiness-media.patch` | Video readiness, transition cadence and opt-in asynchronous MPRIS |
+| `engine-web-isolation.patch` | Pinned CEF 156.0.35, project URL policy, private profile and file boundaries |
 | `raylib-app-id.patch` | Application desktop identity |
+| `raylib-idle-wait.patch` | Bounded GLFW event waiting |
+| `raylib-input-edges.patch` | Preserve short key presses and clicks between frames |
 
 Patches live in `patches/`; application-side compositor rules are in
 `src/desktop_surface.hpp`. Pins and SHA-256 hashes are in `build-manifest.json`.

@@ -286,7 +286,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix='wallpaper-lab-greeter-',dir=os.environ['XDG_RUNTIME_DIR'])as directory:
         work=Path(directory);config=work/'hyprland.lua'
         # Installed bundle paths contain only a fixed prefix and a numeric release identifier.
-        command='/usr/bin/python3 '+str(bundle/'runtime/login_session.py')+' --inside '+str(bundle)
+        command='/usr/bin/python3 -I '+str(bundle/'runtime/login_session.py')+' --inside '+str(bundle)
         config.write_text(compositor_config(bundle,command))
         env=greeter_environment(work,state)
         cache=Path(os.environ['XDG_RUNTIME_DIR'])/'wallpaper-lab-login';cache.mkdir(mode=0o700,exist_ok=True)

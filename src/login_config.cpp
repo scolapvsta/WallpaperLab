@@ -12,7 +12,20 @@
 #include <chrono>
 #include <unistd.h>
 #include <pwd.h>
+#include <sys/stat.h>
 namespace lab::login {
+// Do this before authentication, not just in the privileged interpreter.
+fs::path adminHelper(){
+    const fs::path helper="/usr/local/lib/wallpaper-lab-login/admin/login_deploy.py";
+    for(auto entry=helper;;entry=entry.parent_path()){
+        struct stat info{};
+        if(lstat(entry.c_str(),&info)!=0||info.st_uid!=0||(info.st_mode&0022)||
+           !(entry==helper?S_ISREG(info.st_mode):S_ISDIR(info.st_mode)))
+            throw std::runtime_error("Missing trusted login component");
+        if(entry==entry.root_path())break;
+    }
+    return helper;
+}
 json defaults(){
     json d={{"schema",3},{"enabled",false},{"source",""},{"mode","span"},{"output",""},{"ui_outputs","primary"},{"ui_primary",""},{"fps",60},{"muted",true},{"project_profiles",json::object()},{"profiles",json::object()},{"wallpapers",json::object()},{"output_profiles",json::object()},{"message","Wallpaper Lab"},{"font","Oxanium"},{"accent","#87cfdf"},{"panel_opacity",.65},{"radius",20},{"field_opacity",.10},{"border_width",1.0},{"field_radius",10},{"show_welcome",true},{"show_labels",true}};
     auto widget=[&](const char* id,bool enabled,double x,double y,double w,double h,int size){d["widgets"][id]={{"enabled",enabled},{"x",x},{"y",y},{"width",w},{"height",h},{"size",size}};};
@@ -120,7 +133,9 @@ std::string unsupportedReason(const Item& item){
 }
 fs::path prepare(const json& document,const Item& item,const json& desktop,const std::vector<std::string>& outputs,const std::vector<Item>& library,const fs::path& parent){
     auto d=validate(document);if(!supported(item))throw std::invalid_argument("Wallpaper is unsupported for native login");
-    auto dir=(parent.empty()?stateDir()/"login-screen":parent)/("preview-"+std::to_string(getpid())+"-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));fs::create_directories(dir);
+    auto dir=(parent.empty()?stateDir()/"login-screen":parent)/("preview-"+std::to_string(getpid())+"-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    fs::create_directories(dir.parent_path());
+    if(::mkdir(dir.c_str(),0700)!=0)throw std::system_error(errno,std::generic_category(),"login-screen");
     try{
         auto project=item.source.is_null()?fs::path(item.path):materializeProject(item.path,item.source);
         auto manifest=readJson(project/"project.json");

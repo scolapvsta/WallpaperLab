@@ -4,11 +4,31 @@
 #include <fstream>
 #include <iostream>
 #include <unistd.h>
+#include <sys/stat.h>
 using namespace lab;
 static void require(bool ok,const char* message){if(!ok)throw std::runtime_error(message);}
 int main(){
     auto root=fs::temp_directory_path()/("wallpaper-lab-test-"+std::to_string(getpid()));
     try{
+        auto storage=root/"state",target=storage/"private.json",other=storage/"other";
+        fs::create_directories(storage);
+        std::ofstream(other)<<"unchanged";
+        auto oldTemporary=target.string()+".tmp."+std::to_string(getpid());
+        fs::create_symlink(other,oldTemporary);
+        mode_t previous=umask(0);
+        writeJson(target,{{"value",1}});
+        umask(previous);
+        require(fs::is_symlink(oldTemporary)&&fs::file_size(other)==9,"predictable temporary file followed");
+        auto privateMode=fs::perms::owner_read|fs::perms::owner_write;
+        require(fs::status(target).permissions()==privateMode,"JSON was readable by other users");
+        fs::permissions(target,fs::perms::all);
+        writeJson(target,{{"value",2}});
+        require(readJson(target)["value"]==2&&fs::status(target).permissions()==privateMode,"replacement inherited unsafe permissions");
+        fs::create_directory(storage/"occupied");
+        bool failed=false;
+        try{writeJson(storage/"occupied",{{"value",3}});}catch(const std::exception&){failed=true;}
+        require(failed&&std::distance(fs::directory_iterator(storage),fs::directory_iterator())==4,"failed JSON replacement left a temporary file");
+        fs::remove_all(storage);
         writeJson(root/"100/project.json",{{"title","Scene with spaces; $(noop)"},{"type","Scene"},{"preview","preview.gif"},{"file","scene.json"}});
         std::ofstream(root/"100/scene.pkg")<<"fixture";std::ofstream(root/"100/preview.gif")<<"fixture";
         writeJson(root/"200/project.json",{{"title","Preset"},{"dependency","100"}});

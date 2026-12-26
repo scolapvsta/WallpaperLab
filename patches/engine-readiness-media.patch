@@ -1,0 +1,664 @@
+diff --git a/src/WallpaperEngine/Media/DBusMediaSource.cpp b/src/WallpaperEngine/Media/DBusMediaSource.cpp
+index 83a50f3..6f86105 100644
+--- a/src/WallpaperEngine/Media/DBusMediaSource.cpp
++++ b/src/WallpaperEngine/Media/DBusMediaSource.cpp
+@@ -2,13 +2,20 @@
+ 
+ #include "WallpaperEngine/Data/Utils/ScopeGuard.h"
+ #include "WallpaperEngine/Logging/Log.h"
++#include "WallpaperEngine/Render/Helpers/LoginOverlay.h"
++
++#include <cstdlib>
++#include <string_view>
+ 
+ using namespace WallpaperEngine::Media;
+ 
+-DBusHandlerResult dbus_message_filter (DBusConnection* connection, DBusMessage* message, void* user_data) {
++DBusHandlerResult DBusMediaSource::filter (DBusConnection*, DBusMessage* message, void* user_data) {
+     const auto mediaSource = static_cast<DBusMediaSource*> (user_data);
+ 
+-    if (!dbus_message_is_signal (message, "org.freedesktop.DBus.Properties", "PropertiesChanged")) {
++    const char* sender = dbus_message_get_sender (message);
++    if (!sender || !dbus_message_is_signal (message, "org.freedesktop.DBus.Properties", "PropertiesChanged")
++	|| !dbus_message_has_path (message, "/org/mpris/MediaPlayer2")
++	|| !dbus_message_has_signature (message, "sa{sv}as")) {
+ 	return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
+     }
+ 
+@@ -42,10 +49,10 @@ DBusHandlerResult dbus_message_filter (DBusConnection* connection, DBusMessage*
+ 	dbus_message_iter_next (&entry);
+ 	dbus_message_iter_recurse (&entry, &value);
+ 
+-	if (keyStr == "Metadata") {
++	if (keyStr == "Metadata" && mediaSource->m_currentPlayer == sender) {
+ 	    mediaSource->parseMetadata (value);
+ 	} else if (keyStr == "PlaybackStatus") {
+-	    mediaSource->parsePlaybackStatus (value, dbus_message_get_sender (message));
++	    mediaSource->parsePlaybackStatus (value, sender);
+ 	}
+ 
+ 	dbus_message_iter_next (&changed);
+@@ -55,36 +62,46 @@ DBusHandlerResult dbus_message_filter (DBusConnection* connection, DBusMessage*
+ }
+ 
+ DBusMediaSource::DBusMediaSource (std::chrono::milliseconds updateInterval) : MediaSource (updateInterval) {
+-    DBusError err;
+-
+-    dbus_error_init (&err);
+-
+-    this->m_connection = dbus_bus_get (DBUS_BUS_SESSION, &err);
++    const char* consent = std::getenv ("WALLPAPER_LAB_MEDIA_METADATA");
++    m_enabled = consent && std::string_view (consent) == "1" && !labLoginActive ();
++}
+ 
+-    if (!this->m_connection) {
+-	sLog.exception ("Could not connect to DBus: ", err.message);
++void DBusMediaSource::connect () {
++    // A private connection keeps the match rule and disconnect policy local to the renderer.
++    m_connection = dbus_bus_get_private (DBUS_BUS_SESSION, nullptr);
++    if (!m_connection) {
++	m_enabled = false;
++	sLog.error ("Session bus unavailable, continuing without media metadata");
++	return;
+     }
+-
+-    dbus_connection_add_filter (this->m_connection, dbus_message_filter, this, nullptr);
+-
++    dbus_connection_set_exit_on_disconnect (m_connection, false);
++    dbus_connection_add_filter (m_connection, filter, this, nullptr);
+     dbus_bus_add_match (
+-	this->m_connection, "type='signal',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged'",
++	m_connection, "type='signal',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged',"
++		      "path='/org/mpris/MediaPlayer2',arg0='org.mpris.MediaPlayer2.Player'",
+ 	nullptr
+     );
+-
+-    dbus_connection_flush (this->m_connection);
+-
+-    this->detectPlayer ();
+-    this->initialStatusFetch ();
++    send (Request::Players);
+ }
+ 
+ DBusMediaSource::~DBusMediaSource () {
+-    dbus_connection_remove_filter (this->m_connection, dbus_message_filter, this);
+-
+-    dbus_connection_unref (this->m_connection);
++    if (!m_connection) {
++	return;
++    }
++    for (const auto& pending : m_pending) {
++	dbus_pending_call_cancel (pending.call);
++	dbus_pending_call_unref (pending.call);
++    }
++    dbus_connection_remove_filter (m_connection, filter, this);
++    dbus_connection_close (m_connection);
++    dbus_connection_unref (m_connection);
+ }
+ 
+ void DBusMediaSource::parseMetadata (DBusMessageIter& variant) {
++    if (dbus_message_iter_get_arg_type (&variant) != DBUS_TYPE_ARRAY
++	|| dbus_message_iter_get_element_type (&variant) != DBUS_TYPE_DICT_ENTRY) {
++	return;
++    }
+     DBusMessageIter dict;
+     dbus_message_iter_recurse (&variant, &dict);
+ 
+@@ -94,6 +111,9 @@ void DBusMediaSource::parseMetadata (DBusMessageIter& variant) {
+     while (dbus_message_iter_get_arg_type (&dict) == DBUS_TYPE_DICT_ENTRY) {
+ 	DBusMessageIter entry;
+ 	dbus_message_iter_recurse (&dict, &entry);
++	if (dbus_message_iter_get_arg_type (&entry) != DBUS_TYPE_STRING) {
++	    return;
++	}
+ 
+ 	const char* key = nullptr;
+ 	dbus_message_iter_get_basic (&entry, &key);
+@@ -102,9 +122,13 @@ void DBusMediaSource::parseMetadata (DBusMessageIter& variant) {
+ 
+ 	DBusMessageIter value;
+ 	dbus_message_iter_next (&entry);
++	if (dbus_message_iter_get_arg_type (&entry) != DBUS_TYPE_VARIANT) {
++	    return;
++	}
+ 	dbus_message_iter_recurse (&entry, &value);
++	const int type = dbus_message_iter_get_arg_type (&value);
+ 
+-	if (keyStr == "xesam:title") {
++	if (keyStr == "xesam:title" && type == DBUS_TYPE_STRING) {
+ 	    const char* title = nullptr;
+ 	    dbus_message_iter_get_basic (&value, &title);
+ 
+@@ -114,7 +138,7 @@ void DBusMediaSource::parseMetadata (DBusMessageIter& variant) {
+ 		this->m_mediaInfo.title = titleStr;
+ 		metadataUpdate = true;
+ 	    }
+-	} else if (keyStr == "xesam:artist") {
++	} else if (keyStr == "xesam:artist" && type == DBUS_TYPE_ARRAY) {
+ 	    DBusMessageIter arr;
+ 
+ 	    dbus_message_iter_recurse (&value, &arr);
+@@ -130,7 +154,7 @@ void DBusMediaSource::parseMetadata (DBusMessageIter& variant) {
+ 		    metadataUpdate = true;
+ 		}
+ 	    }
+-	} else if (keyStr == "xesam:album") {
++	} else if (keyStr == "xesam:album" && type == DBUS_TYPE_STRING) {
+ 	    const char* album = nullptr;
+ 	    dbus_message_iter_get_basic (&value, &album);
+ 
+@@ -140,7 +164,7 @@ void DBusMediaSource::parseMetadata (DBusMessageIter& variant) {
+ 		this->m_mediaInfo.album = albumStr;
+ 		albumUpdate = true;
+ 	    }
+-	} else if (keyStr == "mpris:artUrl") {
++	} else if (keyStr == "mpris:artUrl" && type == DBUS_TYPE_STRING) {
+ 	    const char* artUrl = nullptr;
+ 	    dbus_message_iter_get_basic (&value, &artUrl);
+ 
+@@ -156,7 +180,7 @@ void DBusMediaSource::parseMetadata (DBusMessageIter& variant) {
+ 		this->m_mediaInfo.url = artUrlStr;
+ 		albumUpdate = true;
+ 	    }
+-	} else if (keyStr == "mpris:length") {
++	} else if (keyStr == "mpris:length" && type == DBUS_TYPE_INT64) {
+ 	    int64_t length = 0;
+ 	    dbus_message_iter_get_basic (&value, &length);
+ 
+@@ -169,11 +193,6 @@ void DBusMediaSource::parseMetadata (DBusMessageIter& variant) {
+ 	dbus_message_iter_next (&dict);
+     }
+ 
+-    sLog.debug (
+-	"Player metadata received: title=", this->m_mediaInfo.title, ",artist=", this->m_mediaInfo.artist,
+-	",album=", this->m_mediaInfo.album, ",url=", this->m_mediaInfo.url.has_value () ? *this->m_mediaInfo.url : ""
+-    );
+-
+     if (metadataUpdate) {
+ 	this->fireMetadataListeners ();
+     }
+@@ -184,17 +203,24 @@ void DBusMediaSource::parseMetadata (DBusMessageIter& variant) {
+ }
+ 
+ void DBusMediaSource::parsePlaybackStatus (DBusMessageIter& variant, const char* sender) {
++    if (dbus_message_iter_get_arg_type (&variant) != DBUS_TYPE_STRING) {
++	return;
++    }
+     const char* status = nullptr;
+     dbus_message_iter_get_basic (&variant, &status);
+     std::string statusStr = status ?: "";
+     PlaybackState newState = this->m_mediaInfo.playbackState;
+ 
+     if (statusStr == "Playing") {
+-	if (sender != nullptr) {
+-	    this->m_currentPlayer = sender;
++	if (m_currentPlayer != sender) {
++	    m_currentPlayer = sender;
++	    send (Request::Metadata, sender);
++	    m_nextUpdate = {};
+ 	}
+ 
+ 	newState = PlaybackState::Playing;
++    } else if (m_currentPlayer != sender) {
++	return;
+     } else if (statusStr == "Paused") {
+ 	newState = PlaybackState::Paused;
+     } else {
+@@ -208,6 +234,9 @@ void DBusMediaSource::parsePlaybackStatus (DBusMessageIter& variant, const char*
+ }
+ 
+ void DBusMediaSource::parsePosition (DBusMessageIter& variant) {
++    if (dbus_message_iter_get_arg_type (&variant) != DBUS_TYPE_INT64) {
++	return;
++    }
+     int64_t position = 0;
+     dbus_message_iter_get_basic (&variant, &position);
+ 
+@@ -218,153 +247,95 @@ void DBusMediaSource::parsePosition (DBusMessageIter& variant) {
+ }
+ 
+ void DBusMediaSource::update () {
+-    this->MediaSource::update ();
+-
+-    // drain any dbus events
+-    dbus_connection_read_write (this->m_connection, 0);
+-
+-    while (dbus_connection_dispatch (this->m_connection) == DBUS_DISPATCH_DATA_REMAINS)
+-	;
+-}
+-
+-DBusMessage* DBusMediaSource::dbusMessage (
+-    const char* bus_name, const char* path, const char* interface, const char* method, const char* iface,
+-    const char* prop
+-) {
+-    DBusError err;
+-    dbus_error_init (&err);
+-
+-    DBusMessage* msg = dbus_message_new_method_call (bus_name, path, interface, method);
+-    Data::Utils::ScopeGuard guard ([msg] { dbus_message_unref (msg); });
+-
+-    if (iface != nullptr && prop != nullptr) {
+-	dbus_message_append_args (msg, DBUS_TYPE_STRING, &iface, DBUS_TYPE_STRING, &prop, DBUS_TYPE_INVALID);
+-    }
+-
+-    DBusMessage* reply = dbus_connection_send_with_reply_and_block (m_connection, msg, -1, &err);
+-
+-    if (reply == nullptr) {
+-	sLog.error ("DBus error: ", err.message, " (", err.name, ")");
+-	return nullptr;
+-    }
+-
+-    return reply;
+-}
+-
+-void DBusMediaSource::detectPlayer () {
+-    DBusMessage* reply
+-	= this->dbusMessage ("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "ListNames");
+-
+-    if (reply == nullptr) {
++    // Only projects with a metadata consumer need MPRIS. Video wallpapers have none.
++    if (!m_enabled || m_metadataListeners.empty ()) {
+ 	return;
+     }
+-
+-    Data::Utils::ScopeGuard guard ([reply] { dbus_message_unref (reply); });
+-    std::vector<std::string> players;
+-    DBusMessageIter iter;
+-    dbus_message_iter_init (reply, &iter);
+-
+-    if (dbus_message_iter_get_arg_type (&iter) != DBUS_TYPE_ARRAY) {
+-	return;
++    if (!m_connection) {
++	connect ();
+     }
+-
+-    DBusMessageIter array;
+-    dbus_message_iter_recurse (&iter, &array);
+-
+-    while (dbus_message_iter_get_arg_type (&array) != DBUS_TYPE_INVALID) {
+-	char* name;
+-	dbus_message_iter_get_basic (&array, &name);
+-
+-	std::string service = name;
+-
+-	if (service.starts_with ("org.mpris.MediaPlayer2.")) {
+-	    players.push_back (service);
+-	}
+-
+-	dbus_message_iter_next (&array);
+-    }
+-
+-    if (players.empty ()) {
++    if (!m_connection || !dbus_connection_read_write (m_connection, 0)) {
++	m_enabled = false;
+ 	return;
+     }
+ 
+-    for (const auto& player : players) {
+-	// also get playback status
+-	reply = this->dbusMessage (
+-	    player.c_str (), "/org/mpris/MediaPlayer2", "org.freedesktop.DBus.Properties", "Get",
+-	    "org.mpris.MediaPlayer2.Player", "PlaybackStatus"
+-	);
+-
+-	if (reply == nullptr) {
+-	    return;
+-	}
+-
+-	Data::Utils::ScopeGuard guard2 ([reply] { dbus_message_unref (reply); });
+-
+-	DBusMessageIter outer;
+-	dbus_message_iter_init (reply, &outer);
+-	DBusMessageIter variant;
+-	dbus_message_iter_recurse (&outer, &variant);
+-
+-	this->parsePlaybackStatus (variant, player.c_str ());
+-
+-	if (this->m_currentPlayer.has_value ()) {
+-	    break;
++    // Bound work per frame. Never wait for a player to reply, including at startup.
++    for (int i = 0; i < 32 && dbus_connection_dispatch (m_connection) == DBUS_DISPATCH_DATA_REMAINS; ++i) {}
++    const auto now = std::chrono::steady_clock::now ();
++    for (auto iter = m_pending.begin (); iter != m_pending.end ();) {
++	if (dbus_pending_call_get_completed (iter->call)) {
++	    if (auto* reply = dbus_pending_call_steal_reply (iter->call)) {
++		receive (iter->request, reply);
++		dbus_message_unref (reply);
++	    }
++	} else if (now >= iter->deadline) {
++	    dbus_pending_call_cancel (iter->call);
++	} else {
++	    ++iter;
++	    continue;
+ 	}
++	dbus_pending_call_unref (iter->call);
++	iter = m_pending.erase (iter);
++    }
++    if (m_currentPlayer && m_mediaInfo.playbackState == Playing) {
++	MediaSource::update ();
+     }
+ }
+ 
+-void DBusMediaSource::initialStatusFetch () {
+-    if (this->m_currentPlayer.has_value () == false) {
++void DBusMediaSource::send (Request request, const char* player) {
++    constexpr int timeoutMs = 750;
++    if (m_pending.size () >= 32) {
+ 	return;
+     }
+-
+-    DBusMessage* reply = this->dbusMessage (
+-	this->m_currentPlayer.value ().c_str (), "/org/mpris/MediaPlayer2", "org.freedesktop.DBus.Properties", "Get",
+-	"org.mpris.MediaPlayer2.Player", "Metadata"
+-    );
+-
+-    if (reply == nullptr) {
++    DBusMessage* message = request == Request::Players
++	? dbus_message_new_method_call (DBUS_SERVICE_DBUS, DBUS_PATH_DBUS, DBUS_INTERFACE_DBUS, "ListNames")
++	: dbus_message_new_method_call (player, "/org/mpris/MediaPlayer2", DBUS_INTERFACE_PROPERTIES, "Get");
++    if (!message) {
+ 	return;
+     }
+-
+-    Data::Utils::ScopeGuard guard ([reply] { dbus_message_unref (reply); });
+-    DBusMessageIter outer;
+-    dbus_message_iter_init (reply, &outer);
+-
+-    DBusMessageIter variant;
+-    dbus_message_iter_recurse (&outer, &variant);
+-
+-    this->parseMetadata (variant);
+-}
+-
+-void DBusMediaSource::performUpdate () {
+-    // nothing to do if no player is detected
+-    if (!this->m_currentPlayer.has_value ()) {
+-	return;
++    Data::Utils::ScopeGuard guard ([message] { dbus_message_unref (message); });
++    dbus_message_set_auto_start (message, false);
++    if (request != Request::Players) {
++	const char* iface = "org.mpris.MediaPlayer2.Player";
++	const char* property = request == Request::Status ? "PlaybackStatus"
++	    : request == Request::Metadata ? "Metadata" : "Position";
++	dbus_message_append_args (message, DBUS_TYPE_STRING, &iface, DBUS_TYPE_STRING, &property, DBUS_TYPE_INVALID);
+     }
++    DBusPendingCall* call = nullptr;
++    if (dbus_connection_send_with_reply (m_connection, message, &call, timeoutMs) && call) {
++	m_pending.push_back ({ call, request, std::chrono::steady_clock::now () + std::chrono::milliseconds (timeoutMs) });
++    }
++}
+ 
+-    DBusMessage* reply = this->dbusMessage (
+-	this->m_currentPlayer.value ().c_str (), "/org/mpris/MediaPlayer2", "org.freedesktop.DBus.Properties", "Get",
+-	"org.mpris.MediaPlayer2.Player", "Position"
+-    );
+-
+-    if (reply == nullptr) {
++void DBusMediaSource::receive (Request request, DBusMessage* reply) {
++    const char* sender = dbus_message_get_sender (reply);
++    if (!sender || dbus_message_get_type (reply) != DBUS_MESSAGE_TYPE_METHOD_RETURN
++	|| !dbus_message_has_signature (reply, request == Request::Players ? "as" : "v")) {
+ 	return;
+     }
+-
+-    Data::Utils::ScopeGuard guard ([reply] { dbus_message_unref (reply); });
+-    DBusMessageIter outer;
++    DBusMessageIter outer, value;
+     dbus_message_iter_init (reply, &outer);
+-
+-    DBusMessageIter variant;
+-    dbus_message_iter_recurse (&outer, &variant);
+-
+-    dbus_int64_t position = 0;
+-    dbus_message_iter_get_basic (&variant, &position);
+-
+-    if (this->m_mediaInfo.position != position) {
+-	this->m_mediaInfo.position = position;
+-	this->fireMetadataListeners ();
++    dbus_message_iter_recurse (&outer, &value);
++    if (request == Request::Players) {
++	while (dbus_message_iter_get_arg_type (&value) == DBUS_TYPE_STRING) {
++	    const char* name = nullptr;
++	    dbus_message_iter_get_basic (&value, &name);
++	    if (std::string_view (name).starts_with ("org.mpris.MediaPlayer2.")) {
++		send (Request::Status, name);
++	    }
++	    dbus_message_iter_next (&value);
++	}
++    } else if (request == Request::Status && !m_currentPlayer) {
++	parsePlaybackStatus (value, sender);
++    } else if (sender == m_currentPlayer) {
++	if (request == Request::Metadata) {
++	    parseMetadata (value);
++	} else if (request == Request::Position) {
++	    parsePosition (value);
++	}
+     }
+-}
+\ No newline at end of file
++}
++
++void DBusMediaSource::performUpdate () {
++    send (Request::Position, m_currentPlayer->c_str ());
++}
+diff --git a/src/WallpaperEngine/Media/DBusMediaSource.h b/src/WallpaperEngine/Media/DBusMediaSource.h
+index 8bc6a18..bca1a81 100644
+--- a/src/WallpaperEngine/Media/DBusMediaSource.h
++++ b/src/WallpaperEngine/Media/DBusMediaSource.h
+@@ -2,6 +2,7 @@
+ 
+ #include "MediaSource.h"
+ #include <dbus/dbus.h>
++#include <list>
+ 
+ namespace WallpaperEngine::Media {
+ class DBusMediaSource : public MediaSource {
+@@ -9,24 +10,28 @@ public:
+     explicit DBusMediaSource (std::chrono::milliseconds updateInterval);
+     ~DBusMediaSource () override;
+ 
++    void update () override;
++
++private:
++    enum class Request { Players, Status, Metadata, Position };
++    struct Pending {
++	DBusPendingCall* call;
++	Request request;
++	std::chrono::steady_clock::time_point deadline;
++    };
++
++    static DBusHandlerResult filter (DBusConnection*, DBusMessage* message, void* source);
++    void connect ();
++    void send (Request request, const char* player = nullptr);
++    void receive (Request request, DBusMessage* reply);
+     void parseMetadata (DBusMessageIter& variant);
+     void parsePlaybackStatus (DBusMessageIter& variant, const char* sender);
+     void parsePosition (DBusMessageIter& variant);
+-
+-    void update () override;
+-
+-protected:
+     void performUpdate () override;
+-    void initialStatusFetch ();
+-    void detectPlayer ();
+-
+-    DBusMessage* dbusMessage (
+-	const char* bus_name, const char* path, const char* interface, const char* method, const char* iface = nullptr,
+-	const char* prop = nullptr
+-    );
+-
+-    std::optional<std::string> m_currentPlayer = std::nullopt;
+ 
+-    DBusConnection* m_connection;
++    std::list<Pending> m_pending;
++    std::optional<std::string> m_currentPlayer;
++    DBusConnection* m_connection = nullptr;
++    bool m_enabled = false;
+ };
+-}
+\ No newline at end of file
++}
+diff --git a/src/WallpaperEngine/Media/MediaSource.cpp b/src/WallpaperEngine/Media/MediaSource.cpp
+index f3c6126..5b1084f 100644
+--- a/src/WallpaperEngine/Media/MediaSource.cpp
++++ b/src/WallpaperEngine/Media/MediaSource.cpp
+@@ -28,10 +28,12 @@ MediaSource::~MediaSource () {
+ }
+ 
+ void MediaSource::update () {
+-    if (std::chrono::steady_clock::now () <= m_nextUpdate) {
++    const auto now = std::chrono::steady_clock::now ();
++    if (now < m_nextUpdate) {
+ 	return;
+     }
+ 
++    m_nextUpdate = now + m_updateInterval;
+     this->performUpdate ();
+ }
+ 
+diff --git a/src/WallpaperEngine/Media/MediaSource.h b/src/WallpaperEngine/Media/MediaSource.h
+index 300a30c..ff21b2f 100644
+--- a/src/WallpaperEngine/Media/MediaSource.h
++++ b/src/WallpaperEngine/Media/MediaSource.h
+@@ -3,6 +3,8 @@
+ #include <chrono>
+ #include <functional>
+ #include <map>
++#include <memory>
++#include <optional>
+ #include <string>
+ 
+ namespace WallpaperEngine::Media {
+diff --git a/src/WallpaperEngine/Render/Wallpapers/CVideo.h b/src/WallpaperEngine/Render/Wallpapers/CVideo.h
+index 5fb71b9..75788a0 100644
+--- a/src/WallpaperEngine/Render/Wallpapers/CVideo.h
++++ b/src/WallpaperEngine/Render/Wallpapers/CVideo.h
+@@ -21,6 +21,8 @@ public:
+     [[nodiscard]] int getWidth () const override;
+     [[nodiscard]] int getHeight () const override;
+ 
++    [[nodiscard]] bool isReady () const override { return m_player && m_player->hasRenderedFrame (); }
++
+     void setPause (bool newState) override;
+ 
+ protected:
+diff --git a/src/WallpaperEngine/VideoPlayback/MPV/GLPlayer.cpp b/src/WallpaperEngine/VideoPlayback/MPV/GLPlayer.cpp
+index 8cc53d7..8f6da8d 100644
+--- a/src/WallpaperEngine/VideoPlayback/MPV/GLPlayer.cpp
++++ b/src/WallpaperEngine/VideoPlayback/MPV/GLPlayer.cpp
+@@ -135,6 +135,20 @@ void GLPlayer::render () const {
+ 	    break;
+ 	}
+ 
++	// A video wallpaper cannot replace the previous renderer without a decoded frame.
++	// An optional texture in a scene must not fail the whole scene.
++	if (!m_doWeOwnFramebuffer && !m_presented) {
++	    if (event->event_id == MPV_EVENT_END_FILE || event->event_id == MPV_EVENT_SHUTDOWN) {
++		sLog.exception ("Video ended before the first frame");
++	    }
++	    if (event->event_id == MPV_EVENT_FILE_LOADED) {
++		int64_t track = 0;
++		if (mpv_get_property (m_handle, "vid", MPV_FORMAT_INT64, &track) < 0 || track <= 0) {
++		    sLog.exception ("Video wallpaper has no selected video track");
++		}
++	    }
++	}
++
+ 	if (event->event_id != MPV_EVENT_VIDEO_RECONFIG) {
+ 	    continue;
+ 	}
+@@ -149,18 +163,34 @@ void GLPlayer::render () const {
+ 	    continue;
+ 	}
+ 
+-	if (width < 0 || height < 0) {
++	if (width <= 0 || height <= 0) {
+ 	    continue;
+ 	}
+ 
+ 	const auto factor = WallpaperEngine::Render::Quality::targetScale (width, height);
+ 	this->m_width = this->m_doWeOwnFramebuffer ? width : WallpaperEngine::Render::Quality::dimension (width, factor);
+ 	this->m_height = this->m_doWeOwnFramebuffer ? height : WallpaperEngine::Render::Quality::dimension (height, factor);
++	m_configured = true;
+ 	// reconfigure the texture
+ 	glBindTexture (GL_TEXTURE_2D, this->m_outputTexture);
+ 	glTexImage2D (GL_TEXTURE_2D, 0, GL_RGBA8, this->m_width, this->m_height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+     }
+ 
++    bool newFrame = false;
++    if (!m_doWeOwnFramebuffer) {
++	// Rendering with no queued frame can succeed while merely clearing the target.
++	// Reuse the last texture between decoded frames, including during transitions.
++	mpv_render_context_update (m_renderContext);
++	mpv_render_frame_info info {};
++	if (mpv_render_context_get_info (m_renderContext, { MPV_RENDER_PARAM_NEXT_FRAME_INFO, &info }) < 0) {
++	    sLog.exception ("Cannot query the next video frame");
++	}
++	if (!(info.flags & MPV_RENDER_FRAME_INFO_PRESENT)) {
++	    return;
++	}
++	newFrame = !(info.flags & (MPV_RENDER_FRAME_INFO_REDRAW | MPV_RENDER_FRAME_INFO_REPEAT));
++    }
++
+     // render the next
+     glViewport (0, 0, this->m_width, this->m_height);
+ 
+@@ -174,7 +204,15 @@ void GLPlayer::render () const {
+ 				  { MPV_RENDER_PARAM_FLIP_Y, &flip_y },
+ 				  { MPV_RENDER_PARAM_INVALID, nullptr } };
+ 
+-    mpv_render_context_render (this->m_renderContext, params);
++    const int result = mpv_render_context_render (this->m_renderContext, params);
++    if (!m_doWeOwnFramebuffer) {
++	if (result < 0) {
++	    sLog.exception ("Cannot render video frame: ", mpv_error_string (result));
++	}
++	if (newFrame && m_configured) {
++	    m_presented = true;
++	}
++    }
+ }
+ 
+ int GLPlayer::getWidth () const { return this->m_width; }
+@@ -222,6 +260,11 @@ void GLPlayer::init () {
+     mpv_set_option_string (this->m_handle, "config", "no");
+     mpv_set_option_string (this->m_handle, "fbo-format", "rgba8");
+     mpv_set_option_string (this->m_handle, "vo", "libmpv");
++    if (!m_doWeOwnFramebuffer) {
++	mpv_set_option_string (m_handle, "audio-display", "no");
++	// Let mpv schedule frames without sleeping in the shared compositor loop.
++	mpv_set_option_string (m_handle, "video-timing-offset", "0");
++    }
+     mpv_set_option_string (this->m_handle, "profile", "fast");
+     mpv_set_option_string (this->m_handle, "untimed", this->m_untimed ? "yes" : "no");
+ 
+@@ -285,6 +328,8 @@ void GLPlayer::play () {
+ }
+ 
+ void GLPlayer::stop () {
++    m_presented = false;
++    m_configured = false;
+     // clean up mpv and get it ready to start again at some point
+     if (this->m_renderContext) {
+ 	mpv_render_context_free (this->m_renderContext);
+diff --git a/src/WallpaperEngine/VideoPlayback/MPV/GLPlayer.h b/src/WallpaperEngine/VideoPlayback/MPV/GLPlayer.h
+index 2cf788a..5296848 100644
+--- a/src/WallpaperEngine/VideoPlayback/MPV/GLPlayer.h
++++ b/src/WallpaperEngine/VideoPlayback/MPV/GLPlayer.h
+@@ -47,6 +47,7 @@ public:
+     void clearPaused ();
+ 
+     void render () const;
++    [[nodiscard]] bool hasRenderedFrame () const { return m_presented; }
+ 
+     int getWidth () const;
+     int getHeight () const;
+@@ -65,6 +66,8 @@ protected:
+     GLuint m_fbo = GL_NONE;
+     mutable int64_t m_width;
+     mutable int64_t m_height;
++    mutable bool m_configured = false;
++    mutable bool m_presented = false;
+     mpv_handle* m_handle = nullptr;
+     mpv_render_context* m_renderContext = nullptr;
+     double m_volume = 0.0f;

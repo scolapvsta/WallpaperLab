@@ -1,9 +1,11 @@
+#include <sys/stat.h>
 #include "video_scan.hpp"
 #include "cache_budget.hpp"
 #include "lab.h"
 #include "i18n.hpp"
 #include "workshop.hpp"
 #include "catalog.hpp"
+#include "process_identity.hpp"
 #include "preferences.hpp"
 #include "autostart.hpp"
 #include "session_capture.hpp"
@@ -172,23 +174,62 @@ void syncCaelestia(const Item& item,const json& prefs,bool alreadyLocked=false){
 
 
 std::string effectiveFont(){
- int design=settings.value("ui_design",0);
- if(settings.value("general_font_enabled",false))return settings.value("font_family",std::string()).empty()?"Sans":settings["font_family"].get<std::string>();
- return settings.value(LabFontKey(design),std::string(LabDefaultFont(design)));
+    int design=settings.value("ui_design",0);
+    auto requested=settings.value("general_font_enabled",false)
+        ?settings.value("font_family",std::string())
+        :settings.value(LabFontKey(design),std::string(LabDefaultFont(design)));
+    if(requested.empty()||requested=="Sans")return "Sans";
+    // A configured font may have disappeared or come from an older catalog.
+    // Keep the preference intact and let Pango select normal fallback faces.
+    static std::string previous,resolved;
+    if(previous==requested)return resolved;
+    previous=requested;resolved="Sans";
+    if(!LabTextFamily(requested.c_str()))return resolved;
+    auto* name=reinterpret_cast<const FcChar8*>(requested.c_str());
+    FcPattern* query=FcPatternBuild(nullptr,FC_FAMILY,FcTypeString,name,nullptr);
+    if(!query)return resolved;
+    FcConfigSubstitute(nullptr,query,FcMatchPattern);FcDefaultSubstitute(query);
+    FcResult result;
+    if(FcPattern* match=FcFontMatch(nullptr,query,&result)){
+        FcChar8* family=nullptr;FcCharSet* charset=nullptr;
+        if(FcPatternGetString(match,FC_FAMILY,0,&family)==FcResultMatch&&
+           FcStrCmpIgnoreCase(family,name)==0&&FcPatternGetCharSet(match,FC_CHARSET,0,&charset)==FcResultMatch&&
+           FcCharSetHasChar(charset,'A')&&FcCharSetHasChar(charset,'a')&&FcCharSetHasChar(charset,'0'))resolved=requested;
+        FcPatternDestroy(match);
+    }
+    FcPatternDestroy(query);
+    return resolved;
 }
 void resolveFonts(bool discover=false){
     registerThemeFonts();
     if(discover){
-        auto list=capture({"fc-list",":lang=en","-f","%{family[0]}\n"});
-        if(!list.empty()){std::set<std::string> families;std::istringstream lines(list[0]);std::string family;
-            while(std::getline(lines,family))if(!family.empty()&&family.size()<100&&family.find("Symbols")==std::string::npos&&family.find("Emoji")==std::string::npos&&family.find("Math")==std::string::npos&&family.find("Rotated")==std::string::npos)families.insert(family);
-            fontFamilies={"Default","Rajdhani","Oxanium","Orbitron","Silkscreen"};for(auto& name:families){
-                if(name=="Rajdhani"||name=="Oxanium"||name=="Orbitron"||name=="Silkscreen")continue;
-                if(name.find("Nerd Font")!=std::string::npos&&(name.ends_with(" Mono")||name.ends_with(" Propo")||name.find("MonoNL")!=std::string::npos))continue;
-                if(name.find("CJK ")!=std::string::npos&&!name.ends_with(" SC"))continue;
-                if(fontFamilies.size()>=96)break;fontFamilies.push_back(name);
+        // Use the same fontconfig configuration as Pango, including the bundled fonts.
+        std::set<std::string> families;
+        FcPattern* query=FcNameParse(reinterpret_cast<const FcChar8*>(":lang=en:charset=20-7e"));
+        FcObjectSet* fields=FcObjectSetBuild(FC_FAMILY,nullptr);
+        if(query&&fields)if(FcFontSet* matches=FcFontList(nullptr,query,fields)){
+            for(int i=0;i<matches->nfont;i++){
+                FcChar8* name=nullptr;
+                if(FcPatternGetString(matches->fonts[i],FC_FAMILY,0,&name)!=FcResultMatch)continue;
+                auto family=reinterpret_cast<const char*>(name);
+                if(LabTextFamily(family))families.insert(family);
             }
-            auto selected=settings.value("font_family",std::string());if(!selected.empty()&&std::find(fontFamilies.begin(),fontFamilies.end(),selected)==fontFamilies.end()&&families.contains(selected)){if(fontFamilies.size()>=96)fontFamilies.pop_back();fontFamilies.push_back(selected);}
+            FcFontSetDestroy(matches);
+        }
+        if(query)FcPatternDestroy(query);
+        if(fields)FcObjectSetDestroy(fields);
+        fontFamilies={"Default","Rajdhani","Oxanium","Orbitron","Silkscreen"};
+        for(auto& name:families){
+            if(name=="Rajdhani"||name=="Oxanium"||name=="Orbitron"||name=="Silkscreen")continue;
+            if(name.find("Nerd Font")!=std::string::npos&&(name.ends_with(" Mono")||name.ends_with(" Propo")||name.find("MonoNL")!=std::string::npos))continue;
+            if(name.find("CJK ")!=std::string::npos&&!name.ends_with(" SC"))continue;
+            if(fontFamilies.size()>=96)break;
+            fontFamilies.push_back(name);
+        }
+        auto selected=settings.value("font_family",std::string());
+        if(families.contains(selected)&&std::find(fontFamilies.begin(),fontFamilies.end(),selected)==fontFamilies.end()){
+            if(fontFamilies.size()>=96)fontFamilies.pop_back();
+            fontFamilies.push_back(selected);
         }
     }
     appliedFamily=effectiveFont();appliedWeight=settings.value("font_weight",1);fontRevision++;
@@ -202,7 +243,11 @@ std::string startTime(pid_t pid) {
 bool owned(const json& process) {
     try {
         int pid=process.at("pid");
-        return pid>1 && process.at("start")==startTime(pid) && fs::read_symlink("/proc/"+std::to_string(pid)+"/exe")==executable();
+        if(pid<=1 || process.at("start")!=startTime(pid))return false;
+        auto other=fs::read_symlink("/proc/"+std::to_string(pid)+"/exe");
+        auto self=executable();
+        if(!process.contains("path"))return other==self;
+        return (other==self || previousRenderer(self,other)) && rendererRole(pid,process);
     }catch(...){return false;}
 }
 void stop(const json& process,bool clearExternal=false) {
@@ -217,8 +262,10 @@ void stop(const json& process,bool clearExternal=false) {
         }
         return;
     }
-    if(clearExternal)clearAwww(process);
     int pid=process.at("pid");
+    if(!rendererRole(pid,process))return;
+    if(clearExternal)clearAwww(process);
+    if(!owned(process))return;
     kill(-pid,SIGTERM);
     for(int i=0;i<125 && owned(process);++i){
         if(waitpid(pid,nullptr,WNOHANG)==pid)return;
@@ -250,6 +297,8 @@ std::vector<std::string> renderArgs(const Item& item,const json& prefs,bool prev
     };
     std::vector<std::string> args={executable(),"--render","--assets-dir",assets,"--fps",std::to_string(std::clamp(prefs.value("fps",60),5,light?30:120)),"--volume",enabled("audio","muted")?"100":"0"};
     if(light)args.push_back("--lab-lightweight");
+    if(item.type=="scene"&&prefs.value("media_metadata",false))args.push_back("--lab-media-metadata");
+    if(item.type=="web"&&prefs.value("web_network",false))args.push_back("--lab-web-network");
     const auto limit=renderLimit(renderOutput(displayData,prefs),prefs,profilesForRender.value(item.path,json::object()));
     if(!limit.empty())args.insert(args.end(),{"--lab-resolution",limit});
     const int scale=prefs.value("render_scale",100);
@@ -429,8 +478,8 @@ std::string launch(Item item,json prefs,bool preview,int direction=0,SessionTarg
             std::cerr<<"Wallpaper Lab: desktop renderer ready "<<monitors.at(startupScreen)<<'\n';
         }
         json process={{"pid",pid},{"start",childStart},{"path",item.path},{"title",item.title}};
-        if(!owned(process))throw std::runtime_error("Scena non avviata. Dettagli in "+log);
         if(!preview&&usesAwww(item,prefs)){auto command=json::parse(args.back()).get<std::vector<std::string>>();process["backend"]="awww";process["image"]=command.at(2);process["awww_outputs"]=command.at(4);}
+        if(!owned(process))throw std::runtime_error("Scena non avviata. Dettagli in "+log);
         fs::remove(ready);
         if(preview) {stop(previewProcess);previewProcess=process;}
         else {
@@ -578,7 +627,18 @@ std::string localizedDiagnostic(const std::string& raw){
  static std::mutex logMutex;static std::set<std::string> logged;
  auto log=stateDir()/"diagnostics.log";bool available=false;
  try{std::lock_guard lock(logMutex);fs::create_directories(log.parent_path());
-  if(logged.size()<1024&&!logged.contains(raw)){std::ofstream file(log,std::ios::app);file<<json{{"message",raw}}.dump()<<'\n';if(file)logged.insert(raw);}
+  if(logged.size()<1024&&!logged.contains(raw)){
+      int fd=open(log.c_str(),O_WRONLY|O_APPEND|O_CREAT|O_CLOEXEC|O_NOFOLLOW|O_NONBLOCK,0600);
+      if(fd>=0){
+          struct stat st{};
+          if(fstat(fd,&st)==0&&S_ISREG(st.st_mode)&&st.st_uid==getuid()&&st.st_nlink==1&&fchmod(fd,0600)==0){
+              if(st.st_size>1024*1024)ftruncate(fd,0);
+              auto line=json{{"message",raw.substr(0,8192)}}.dump(-1,' ',false,json::error_handler_t::replace)+'\n';
+              if(write(fd,line.data(),line.size())==ssize_t(line.size()))logged.insert(raw);
+          }
+          close(fd);
+      }
+  }
   available=fs::is_regular_file(log);
  }catch(...){}
  if(available){std::string label=translate("Dettagli: %s");label.replace(label.find("%s"),2,log.string());text+="\n"+label;}
@@ -647,6 +707,8 @@ const char* lab_font_name(int i){return fontFamilies.at(i).c_str();}
 int lab_font_selected(){auto it=std::find(fontFamilies.begin(),fontFamilies.end(),settings.value("font_family",std::string("Default")));return it==fontFamilies.end()?0:it-fontFamilies.begin();}
 int lab_font_revision(){return fontRevision;}
 int lab_set_font(int i){return guarded([&]{auto family=fontFamilies.at(i);if(!savePreference("font_family",i==0?"":family))throw std::runtime_error(errorMessage);resolveFonts();});}
+const char* lab_commit(){return WALLPAPER_LAB_COMMIT;}
+const char* lab_diagnostics_path(){static const auto path=(stateDir()/"diagnostics.log").string();return path.c_str();}
 int lab_gpu_count(){return renderGpuList.size();}
 const char* lab_gpu_name(int i){return renderGpuList.at(i).label.c_str();}
 int lab_gpu_selected(){auto choice=settings.value("render_gpu",std::string());for(size_t i=0;i<renderGpuList.size();++i)if(renderGpuList[i].id==choice)return i+1;return 0;}
@@ -982,6 +1044,8 @@ int lab_set_option(const char* key,int value){
     if(k=="transition_type")return savePreference(k,std::clamp(value,0,8));
     const std::map<std::string,std::pair<int,int>> backendRanges={{"wallpaper_backend",{0,1}},{"awww_transition",{0,13}},{"awww_step",{1,100}},{"awww_duration",{100,10000}},{"awww_fps",{1,240}},{"awww_position",{0,9}},{"awww_angle",{0,360}}};
     if(auto range=backendRanges.find(k);range!=backendRanges.end())return savePreference(k,std::clamp(value,range->second.first,range->second.second));
+    if(k=="library_view")return savePreference(k,std::clamp(value,0,3));
+    if(k=="web_network"||k=="media_metadata")return savePreference(k,bool(value));
     if(k=="awww_invert_y"||k=="wallpaper_post_hook_enabled"||k=="carousel_persistent")return savePreference(k,bool(value));
     if(k=="fullscreen_policy")return savePreference(k,std::clamp(value,0,2));
     if(k=="filter_width")return savePreference(k,std::clamp(value,220,600));
@@ -1066,6 +1130,7 @@ void lab_shutdown(){lab_color_pick_cancel();if(loginStillJob.valid())try{loginSt
 }
 int main(int argc,char**argv) {
     try {
+        if(argc>1&&std::string(argv[1])=="--build-commit"){std::cout<<WALLPAPER_LAB_COMMIT<<'\n';return 0;}
         if(argc>1&&std::string(argv[1])=="--version"){std::cout<<"Wallpaper Lab "<<WALLPAPER_LAB_VERSION<<'\n';return 0;}
         if(argc==2&&std::string_view(argv[1])=="--session-start"){restoreSession();return 0;}
         if(argc>1&&std::string_view(argv[1])=="--autostart"){
@@ -1104,7 +1169,7 @@ int main(int argc,char**argv) {
             auto result=workshop::snapshot();std::cout<<result.dump(2)<<'\n';workshop::shutdown();return result.value("error",std::string()).empty()?0:1;
         }
         if(argc>1&&std::string(argv[1])=="--help") {
-            std::cout<<"Wallpaper Lab - prototype\nUsage: wallpaper-lab [--list | --status | --autostart on|off|status | --login ACTION [VALUE] | --login-editor | --integrations | --restore | --stop | --caelestia-source CONNECTOR | --plan ID | --render-resolution SIZE [ID] | --apply ID | --preview ID | --next | --previous | --carousel | --import FILE... | --library-path local|steam DIRECTORY | --favorite ID | --shortcut SUPER+Tab | --shortcut-off | --display-layout | --display-layout-save physical|pixels top|center|bottom|detected]\nLauncher: click a card to apply it and open the live inspector; drag its divider to resize it. Carousel layout is configured in its own section.\n";return 0;
+            std::cout<<"Wallpaper Lab " WALLPAPER_LAB_VERSION "\nUsage: wallpaper-lab [--version | --build-commit | --list | --status | --awww-post-hook on|off|status | --autostart on|off|status | --login ACTION [VALUE] | --login-editor | --integrations | --restore | --stop | --caelestia-source CONNECTOR | --plan ID | --render-resolution SIZE [ID] | --apply ID | --preview ID | --next | --previous | --carousel | --import FILE... | --library-path local|steam DIRECTORY | --favorite ID | --shortcut SUPER+Tab | --shortcut-off | --display-layout | --display-layout-save physical|pixels top|center|bottom|detected]\nLibrary: Classic applies on click. Gallery, Cinema and Studio select first. Use Apply or Enter to confirm. Right-click for details.\n";return 0;
         }
         if(argc>1&&std::string(argv[1])=="--switcher-preview"){
             init(true);switcherDemo=true;demoStarted=std::chrono::steady_clock::now();carousel_popup_main();return 0;
@@ -1212,6 +1277,15 @@ int main(int argc,char**argv) {
                 int value=std::stoi(argv[3]);if(!(std::string(argv[2])=="font"?lab_set_font(value):std::string(argv[2])=="gpu"?lab_set_gpu(value):lab_set_option(argv[2],value)))throw std::runtime_error("Opzione non valida");if(integrationJob.valid())integrationJob.get();std::cout<<settings.dump(2)<<'\n';return 0;
             }
             if(cmd=="--ui-preferences"){json gpus=json::array({"auto"});for(auto& gpu:renderGpuList)gpus.push_back(gpu.label);json out={{"settings",settings},{"fonts",fontFamilies},{"font_selected",lab_font_selected()},{"gpus",gpus},{"gpu_selected",lab_gpu_selected()}};std::cout<<out.dump(2)<<'\n';return 0;}
+            if(cmd=="--awww-post-hook"){
+                if(argc!=3)return 2;
+                std::string action=argv[2];
+                if(action=="on"||action=="off"){
+                    if(action=="on"&&!*lab_wallpaper_post_hook())return 2;
+                    if(!lab_set_option("wallpaper_post_hook_enabled",action=="on"))throw std::runtime_error(errorMessage);
+                }else if(action!="status")return 2;
+                std::cout<<(lab_option("wallpaper_post_hook_enabled")?"on":"off")<<'\n';return 0;
+            }
             if(cmd=="--import-awww"){if(!lab_import_awww())throw std::runtime_error(errorMessage);std::cout<<settings.dump(2)<<'\n';return 0;}
             if(cmd=="--resolutions"){json out=json::array();for(auto& f:resolutions)out.push_back({{"code",f.code},{"label",f.label},{"count",f.count},{"group",f.group}});std::cout<<out.dump(2)<<'\n';return 0;}
             if(cmd=="--position"){

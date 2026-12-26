@@ -1,0 +1,246 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 2741cf5..b52e5e6 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -47,11 +47,11 @@ set(KISSFFT_TOOLS OFF)
+ 
+ # Download CEF of specified version for current platform
+ # Specify the CEF distribution version.
+-set(CEF_VERSION "135.0.17+gcbc1c5b+chromium-135.0.7049.52")
++set(CEF_VERSION "156.0.35+gee5e2fa+chromium-156.0.8078.149")
+ # CEF_DISTRIBUTION_TYPE default value should be different based on the type of build
+ # debug builds should use standard versions
+ # while release version can do with the minimal version
+-if(CMAKE_BUILD_TYPE STREQUAL "Debug")
++if(CMAKE_BUILD_TYPE STREQUAL "Debug" AND NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+     set(default_cef_dist "standard")
+ else()
+     set(default_cef_dist "minimal")
+diff --git a/CMakeModules/DownloadCEF.cmake b/CMakeModules/DownloadCEF.cmake
+index 650f464..b3c2001 100644
+--- a/CMakeModules/DownloadCEF.cmake
++++ b/CMakeModules/DownloadCEF.cmake
+@@ -16,6 +16,22 @@ function(DownloadCEF platform version download_dir)
+   # The location where we expect the extracted binary distribution.
+   set(CEF_ROOT "${CEF_DOWNLOAD_DIR}/${CEF_DISTRIBUTION}" CACHE INTERNAL "CEF_ROOT")
+ 
++  # Wallpaper Lab ships one verified CEF archive for Linux x86_64.
++  if(platform STREQUAL "linux64_minimal")
++    set(archive "${CEF_DOWNLOAD_DIR}/${CEF_DISTRIBUTION}.tar.xz")
++    set(pin "SHA256=97cfc0203daef493db706a177155d45ff086f6f34c6cf7dda9869c11f8cae663")
++    string(REPLACE "+" "%2B" remote "${CEF_DISTRIBUTION}.tar.xz")
++    file(MAKE_DIRECTORY "${CEF_DOWNLOAD_DIR}")
++    # CMake rechecks an existing archive and skips the download on a hash match.
++    file(DOWNLOAD "https://cef-builds.spotifycdn.com/${remote}" "${archive}"
++         EXPECTED_HASH "${pin}" TLS_VERIFY ON SHOW_PROGRESS)
++    if(NOT EXISTS "${CEF_ROOT}/.verified-156-35")
++      file(ARCHIVE_EXTRACT INPUT "${archive}" DESTINATION "${CEF_DOWNLOAD_DIR}")
++      file(WRITE "${CEF_ROOT}/.verified-156-35" "${pin}")
++    endif()
++    return()
++  endif()
++
+   # Download and/or extract the binary distribution if necessary.
+   if(NOT IS_DIRECTORY "${CEF_ROOT}")
+     set(CEF_DOWNLOAD_FILENAME "${CEF_DISTRIBUTION}.tar.bz2")
+diff --git a/src/WallpaperEngine/FileSystem/Adapters/Directory.cpp b/src/WallpaperEngine/FileSystem/Adapters/Directory.cpp
+index f0e5a85..fe503ad 100644
+--- a/src/WallpaperEngine/FileSystem/Adapters/Directory.cpp
++++ b/src/WallpaperEngine/FileSystem/Adapters/Directory.cpp
+@@ -9,10 +9,15 @@
+ using namespace WallpaperEngine::FileSystem;
+ using namespace WallpaperEngine::FileSystem::Adapters;
+ 
++static bool insideDirectory (const std::filesystem::path& file, const std::filesystem::path& base) {
++    auto relative = file.lexically_relative (std::filesystem::canonical (base));
++    return !relative.empty () && *relative.begin () != "..";
++}
++
+ ReadStreamSharedPtr DirectoryAdapter::open (const std::filesystem::path& path) const {
+     auto finalpath = std::filesystem::canonical (this->basepath / path);
+ 
+-    if (finalpath.string ().find (this->basepath.string ()) != 0) {
++    if (!insideDirectory (finalpath, this->basepath)) {
+ 	throw std::filesystem::filesystem_error ("Cannot find file", path, std::error_code ());
+     }
+ 
+@@ -33,7 +38,7 @@ bool DirectoryAdapter::exists (const std::filesystem::path& path) const {
+     try {
+ 	const auto finalpath = std::filesystem::canonical (this->basepath / path);
+ 
+-	if (finalpath.string ().find (this->basepath.string ()) != 0) {
++	if (!insideDirectory (finalpath, this->basepath)) {
+ 	    return false;
+ 	}
+ 
+@@ -56,7 +61,7 @@ bool DirectoryAdapter::exists (const std::filesystem::path& path) const {
+ std::filesystem::path DirectoryAdapter::physicalPath (const std::filesystem::path& path) const {
+     auto finalpath = std::filesystem::canonical (this->basepath / path);
+ 
+-    if (finalpath.string ().find (this->basepath.string ()) != 0) {
++    if (!insideDirectory (finalpath, this->basepath)) {
+ 	throw std::filesystem::filesystem_error ("Cannot find file", path, std::error_code ());
+     }
+ 
+diff --git a/src/WallpaperEngine/Render/Wallpapers/CWeb.cpp b/src/WallpaperEngine/Render/Wallpapers/CWeb.cpp
+index 13813c7..bd8b84c 100644
+--- a/src/WallpaperEngine/Render/Wallpapers/CWeb.cpp
++++ b/src/WallpaperEngine/Render/Wallpapers/CWeb.cpp
+@@ -62,20 +62,7 @@ CWeb::CWeb (
+     // use the custom scheme for the wallpaper's files
+     std::string htmlURL = WPSchemeHandlerFactory::generateSchemeName (this->getWeb ().project.workshopId)
+ 	+ "://root/" + this->getWeb ().filename;
+-    // Workshop web projects expect file:// URLs (including their file properties).
+-    // The custom scheme remains available for entries stored in package containers.
+-    try {
+-        const auto physical = this->getWeb ().project.assetLocator->physicalPath (this->getWeb ().filename);
+-        if (std::filesystem::is_regular_file (physical)) {
+-            htmlURL = "file://";
+-            constexpr char hex[] = "0123456789ABCDEF";
+-            for (unsigned char c : physical.generic_string ()) {
+-                if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+-                    || c == '/' || c == '-' || c == '_' || c == '.' || c == '~') htmlURL += c;
+-                else { htmlURL += '%'; htmlURL += hex[c >> 4]; htmlURL += hex[c & 15]; }
+-            }
+-        }
+-    } catch (const std::exception&) { }
++    // A project origin allows relative fetches without granting file:// privileges.
+     this->m_browser
+ 	= CefBrowserHost::CreateBrowserSync (window_info, this->m_client, htmlURL, browserSettings, nullptr, nullptr);
+     if (!this->m_browser) throw std::runtime_error ("Cannot create web wallpaper browser");
+diff --git a/src/WallpaperEngine/WebBrowser/CEF/BrowserApp.cpp b/src/WallpaperEngine/WebBrowser/CEF/BrowserApp.cpp
+index b484182..fb6c481 100644
+--- a/src/WallpaperEngine/WebBrowser/CEF/BrowserApp.cpp
++++ b/src/WallpaperEngine/WebBrowser/CEF/BrowserApp.cpp
+@@ -18,15 +18,7 @@ void BrowserApp::OnContextInitialized () {
+ }
+ 
+ void BrowserApp::OnBeforeCommandLineProcessing (const CefString& process_type, CefRefPtr<CefCommandLine> command_line) {
+-    command_line->AppendSwitchWithValue (
+-	"--disable-features",
+-	"IsolateOrigins,HardwareMediaKeyHandling,WebContentsOcclusion,RendererCodeIntegrityEnabled,site-per-process"
+-    );
+-    command_line->AppendSwitch ("--disable-gpu-shader-disk-cache");
+-    command_line->AppendSwitch ("--disable-site-isolation-trials");
+-    command_line->AppendSwitch ("--disable-web-security");
+-    command_line->AppendSwitch ("--allow-file-access-from-files");
+-    command_line->AppendSwitchWithValue ("--remote-allow-origins", "*");
++    // Keep Chromium origin, sandbox and site isolation defaults.
+     command_line->AppendSwitchWithValue ("--autoplay-policy", "no-user-gesture-required");
+     command_line->AppendSwitch ("--disable-background-timer-throttling");
+     command_line->AppendSwitch ("--disable-backgrounding-occluded-windows");
+diff --git a/src/WallpaperEngine/WebBrowser/CEF/BrowserClient.h b/src/WallpaperEngine/WebBrowser/CEF/BrowserClient.h
+index 5407cf5..363fd14 100644
+--- a/src/WallpaperEngine/WebBrowser/CEF/BrowserClient.h
++++ b/src/WallpaperEngine/WebBrowser/CEF/BrowserClient.h
+@@ -1,15 +1,27 @@
+ #pragma once
+ #include "include/cef_client.h"
++#include "include/cef_request_handler.h"
+ #include "include/cef_load_handler.h"
+ #include "include/cef_life_span_handler.h"
+ 
+ namespace WallpaperEngine::WebBrowser::CEF {
+-class BrowserClient : public CefClient, public CefLoadHandler, public CefLifeSpanHandler {
++class BrowserClient : public CefClient, public CefLoadHandler, public CefLifeSpanHandler, public CefRequestHandler {
+ public:
+     explicit BrowserClient (CefRefPtr<CefRenderHandler> ptr, std::string properties, int fps);
+     CefRefPtr<CefRenderHandler> GetRenderHandler () override { return m_renderHandler; }
+     CefRefPtr<CefLoadHandler> GetLoadHandler () override { return this; }
+     CefRefPtr<CefLifeSpanHandler> GetLifeSpanHandler () override { return this; }
++    CefRefPtr<CefRequestHandler> GetRequestHandler () override { return this; }
++    bool OnBeforePopup (CefRefPtr<CefBrowser>, CefRefPtr<CefFrame>, int, const CefString&, const CefString&,
++                        cef_window_open_disposition_t, bool, const CefPopupFeatures&, CefWindowInfo&,
++                        CefRefPtr<CefClient>&, CefBrowserSettings&, CefRefPtr<CefDictionaryValue>&, bool*) override {
++        return true;
++    }
++    bool OnBeforeBrowse (CefRefPtr<CefBrowser>, CefRefPtr<CefFrame>, CefRefPtr<CefRequest> request,
++                         bool, bool) override {
++        const auto url = request->GetURL ().ToString ();
++        return !url.starts_with ("wp") || url.find ("://root/") == std::string::npos;
++    }
+     void OnLoadEnd (CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, int status) override;
+     void OnLoadError (CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> frame, ErrorCode code,
+                       const CefString& text, const CefString& url) override;
+diff --git a/src/WallpaperEngine/WebBrowser/CEF/WPSchemeHandler.cpp b/src/WallpaperEngine/WebBrowser/CEF/WPSchemeHandler.cpp
+index 8f29be8..96c307d 100644
+--- a/src/WallpaperEngine/WebBrowser/CEF/WPSchemeHandler.cpp
++++ b/src/WallpaperEngine/WebBrowser/CEF/WPSchemeHandler.cpp
+@@ -30,7 +30,14 @@ bool WPSchemeHandler::Open (CefRefPtr<CefRequest> request, bool& handle_request,
+     const std::string host = CefString (&parts.host);
+     const std::string path = CefString (&parts.path);
+ 
+-    const std::string file = path.substr (1);
++    if (host != "root" || path.size () < 2) return false;
++    const auto flags = static_cast<cef_uri_unescape_rule_t> (
++        UU_NORMAL | UU_SPACES | UU_PATH_SEPARATORS | UU_URL_SPECIAL_CHARS_EXCEPT_PATH_SEPARATORS);
++    const auto file = CefURIDecode (path.substr (1), true, flags).ToString ();
++    const std::filesystem::path relative (file);
++    if (relative.is_absolute () || file.find ('\0') != std::string::npos || file.find ('\\') != std::string::npos)
++        return false;
++    for (const auto& part : relative) if (part == "..") return false;
+ 
+     try {
+ 	// try to read the file on the current container, if the file doesn't exists
+@@ -42,7 +49,7 @@ bool WPSchemeHandler::Open (CefRefPtr<CefRequest> request, bool& handle_request,
+ 	}
+ 
+ 	this->m_contents = this->m_assetLoader.read (file);
+-	callback->Continue ();
++
+     } catch (AssetLoadException&) {
+ #if !NDEBUG
+ 	std::cout << "Cannot read file " << file << std::endl;
+@@ -66,6 +73,14 @@ void WPSchemeHandler::GetResponseHeaders (
+ 	return;
+     }
+ 
++    const char* network = std::getenv ("WALLPAPER_LAB_WEB_NETWORK");
++    std::string policy = "default-src 'self' data: blob: 'unsafe-inline' 'unsafe-eval'";
++    if (network && std::string_view (network) == "1") policy += " https: wss:";
++    policy += "; object-src 'none'; base-uri 'self'; form-action 'none'; frame-src 'self'";
++    response->SetHeaderByName ("Content-Security-Policy", policy, true);
++    response->SetHeaderByName ("Permissions-Policy", "camera=(), microphone=(), geolocation=(), display-capture=(), usb=()", true);
++    response->SetHeaderByName ("Referrer-Policy", "no-referrer", true);
++    response->SetHeaderByName ("X-DNS-Prefetch-Control", "off", true);
+     response->SetMimeType (this->m_mimeType);
+     response->SetStatus (200);
+ 
+diff --git a/src/WallpaperEngine/WebBrowser/WebBrowserContext.cpp b/src/WallpaperEngine/WebBrowser/WebBrowserContext.cpp
+index 1b2da22..8c68a83 100644
+--- a/src/WallpaperEngine/WebBrowser/WebBrowserContext.cpp
++++ b/src/WallpaperEngine/WebBrowser/WebBrowserContext.cpp
+@@ -1,3 +1,4 @@
++#include <sys/stat.h>
+ #include "WebBrowserContext.h"
+ #include "CEF/BrowserApp.h"
+ #include "WallpaperEngine/Logging/Log.h"
+@@ -76,6 +77,9 @@ WebBrowserContext::WebBrowserContext (WallpaperEngine::Application::WallpaperApp
+     // Configurate Chromium
+     CefSettings settings;
+     std::string cache_path = (std::filesystem::temp_directory_path () / uuid::generate_uuid_v4 ()).string ();
++    m_cachePath = cache_path;
++    if (::mkdir (cache_path.c_str (), 0700) != 0)
++        throw std::runtime_error ("Unable to create private browser profile");
+     // CefString(&settings.locales_dir_path) = "OffScreenCEF/godot/locales";
+     // CefString(&settings.resources_dir_path) = "OffScreenCEF/godot/";
+     // CefString(&settings.framework_dir_path) = "OffScreenCEF/godot/";
+@@ -97,4 +101,6 @@ WebBrowserContext::WebBrowserContext (WallpaperEngine::Application::WallpaperApp
+ WebBrowserContext::~WebBrowserContext () {
+     sLog.out ("Shutting down CEF");
+     CefShutdown ();
++    std::error_code ec;
++    if (!m_cachePath.empty ()) std::filesystem::remove_all (m_cachePath, ec);
+ }
+diff --git a/src/WallpaperEngine/WebBrowser/WebBrowserContext.h b/src/WallpaperEngine/WebBrowser/WebBrowserContext.h
+index 729d1d5..2e9a79f 100644
+--- a/src/WallpaperEngine/WebBrowser/WebBrowserContext.h
++++ b/src/WallpaperEngine/WebBrowser/WebBrowserContext.h
+@@ -19,6 +19,7 @@ public:
+     ~WebBrowserContext ();
+ 
+ private:
++    std::filesystem::path m_cachePath;
+     CefRefPtr<CefApp> m_browserApplication = nullptr;
+     CefRefPtr<CefCommandLine> m_commandLine = nullptr;
+     WallpaperEngine::Application::WallpaperApplication& m_wallpaperApplication;

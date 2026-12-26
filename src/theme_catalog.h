@@ -1,4 +1,7 @@
 #pragma once
+#include <math.h>
+#include <strings.h>
+#include <string.h>
 // Stable palette IDs. Default supports both light and dark palettes.
 typedef struct LabTheme {const char* name;int light,effect;unsigned int bg,surface,text,muted,accent;float radius;int collection;} LabTheme;
 // Each active palette belongs to exactly one UI. Historical palettes live in Git/backup.
@@ -51,6 +54,15 @@ static const char* LabPaletteKey(int d){static const char* keys[]={"default_pale
 static const char* LabBackgroundKey(int d){static const char* keys[]={"default_background","strawberry_background","cyber_background","pixel_background"};return keys[d>=0&&d<4?d:0];}
 static const char* LabFontKey(int d){static const char* keys[]={"theme_font_default","theme_font_strawberry","theme_font_cyber","theme_font_pixel"};return keys[d>=0&&d<4?d:0];}
 static const char* LabDefaultFont(int d){return d==2?"Oxanium":d==3?"Silkscreen":"Sans";}
+static int LabTextFamily(const char* family){
+ if(!family||!*family||strlen(family)>=96)return 0;
+ // Some legacy symbol faces advertise English and even map ASCII letters.
+ const char* excluded[]={"d050000l","dingbat","wingdings","webdings","pictograph","pictogram","emoji","symbol","icons","font awesome","fontawesome","math","rotated"};
+ for(unsigned i=0;i<sizeof(excluded)/sizeof(*excluded);i++){
+  for(const char* c=family;*c;c++)if(!strncasecmp(c,excluded[i],strlen(excluded[i])))return 0;
+ }
+ return 1;
+}
 static int LabSuggestedFonts(int d,const char** names){
  names[0]=LabDefaultFont(d);names[1]=d==2?"Rajdhani":d==3?"Oxanium":"Adwaita Sans";names[2]=d==2?"Orbitron":d==3?"DejaVu Sans Mono":"Noto Sans";return 3;
 }
@@ -70,6 +82,31 @@ static int LabSwitcherPalette(int id){
 static unsigned int LabMixHex(unsigned int a,unsigned int b,float t){
  unsigned int out=0;for(int shift=0;shift<=16;shift+=8)out|=(unsigned int)(((a>>shift)&255)*(1-t)+((b>>shift)&255)*t)<<shift;return out;
 }
+static double LabLinearChannel(unsigned rgb,int shift){
+ double v=((rgb>>shift)&255)/255.;
+ return v<=.04045?v/12.92:pow((v+.055)/1.055,2.4);
+}
+static double LabLuminance(unsigned rgb){
+ return .2126*LabLinearChannel(rgb,16)+.7152*LabLinearChannel(rgb,8)+.0722*LabLinearChannel(rgb,0);
+}
+static unsigned LabControlFace(LabTheme t){return LabMixHex(t.surface,t.text,t.light?.062f:.052f);}
+static unsigned LabControlHover(LabTheme t){return LabMixHex(t.surface,t.accent,t.light?.13f:.19f);}
+static unsigned LabAccentInk(LabTheme t){return t.light?0xffffff:0x101318;}
+// Retain the source palette for artwork, imports and switcher matching.
+// Move only low-contrast label colors towards the palette's normal ink.
+static unsigned LabReadableLabel(LabTheme t,int accent){
+ unsigned original=accent?t.accent:t.muted;
+ double bg=LabLuminance(t.bg),panel=LabLuminance(t.surface),control=LabLuminance(LabControlFace(t));
+ double base=t.light?fmin(bg,fmin(panel,control)):fmax(bg,fmax(panel,control));
+ for(int i=0;i<100;i+=2){
+  unsigned ink=i?LabMixHex(original,t.text,i*.01f):original;
+  if(accent)t.accent=ink;
+  double hover=LabLuminance(LabControlHover(t)),label=LabLuminance(ink);
+  double ratio=t.light?(fmin(base,hover)+.05)/(label+.05):(label+.05)/(fmax(base,hover)+.05);
+  if(ratio>=4.5)return ink;
+ }
+ return t.text;
+}
 static LabTheme LabResolvedPalette(int id,int light){
  if(id<0||id>=LAB_THEME_COUNT)id=0;LabTheme t=labThemes[id];
  if(t.light!=light){
@@ -80,5 +117,8 @@ static LabTheme LabResolvedPalette(int id,int light){
   t.muted=LabMixHex(t.text,t.surface,.28f);
   t.accent=LabMixHex(light?0x60243e:0xffc5d8,accent,light?.42f:.25f);
  }
- t.light=light;return t;
+ t.light=light;
+ t.accent=LabReadableLabel(t,1);
+ t.muted=LabReadableLabel(t,0);
+ return t;
 }

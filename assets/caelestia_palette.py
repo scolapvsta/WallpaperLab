@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Optional Material You palette generator. No shell, dotfiles or services installed."""
-import argparse, collections, json, os, pathlib, subprocess, sys
+import argparse, collections, json, os, pathlib, sys
 
 
 def imports():
@@ -12,21 +12,15 @@ def imports():
 
 
 def prepare():
+    try:
+        imports()
+    except ImportError:
+        raise SystemExit('Install Pillow and materialyoucolor in the selected Python environment before preparing Caelestia.')
     base = pathlib.Path(os.environ.get('XDG_DATA_HOME', pathlib.Path.home() / '.local/share')) / 'wallpaper-lab/integrations/caelestia'
     base.mkdir(parents=True, exist_ok=True)
     presets = {'vibrant': 'Vivace', 'tonalspot': 'Toni morbidi', 'expressive': 'Espressiva', 'fidelity': 'Fedele al wallpaper'}
     (base / 'presets.json').write_text(json.dumps(presets))
-    try:
-        imports()
-        return sys.executable
-    except ImportError:
-        root = base / 'venv'
-        python = root / 'bin/python'
-        if not python.exists():
-            subprocess.run([sys.executable, '-m', 'venv', str(root)], check=True)
-        subprocess.run([str(python), '-m', 'pip', 'install', '--disable-pip-version-check', 'materialyoucolor==3.0.4', 'Pillow>=10,<13'], check=True, stdout=sys.stderr)
-        subprocess.run([str(python), __file__, '--check'], check=True, stdout=subprocess.DEVNULL)
-        return str(python)
+    return sys.executable
 
 
 def palette(file, variant, mode, tint):

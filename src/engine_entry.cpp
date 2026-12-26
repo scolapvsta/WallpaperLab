@@ -35,6 +35,8 @@ int engineMain(int argc,char**argv,const std::string& ready) {
         unsetenv("WALLPAPER_LAB_RENDER_SCALE");
         unsetenv("WALLPAPER_LAB_RESOLUTION");
         unsetenv("WALLPAPER_LAB_LIGHTWEIGHT");
+        unsetenv("WALLPAPER_LAB_MEDIA_METADATA");
+        unsetenv("WALLPAPER_LAB_WEB_NETWORK");
         std::string gpuId;
         for(int i=1;i<argc;i++){
             if(std::string(argv[i])=="--lab-owner"){if(++i>=argc)throw std::runtime_error("Missing renderer owner");owner=nlohmann::json::parse(argv[i]);if(!ownerAlive(owner))throw std::runtime_error("Renderer owner is no longer alive");
@@ -42,6 +44,8 @@ int engineMain(int argc,char**argv,const std::string& ready) {
                 if(++i>=argc)throw std::runtime_error("Missing renderer owner");
                 int parent=std::stoi(argv[i]);
                 if(parent<=1||prctl(PR_SET_PDEATHSIG,SIGTERM)||getppid()!=parent)throw std::runtime_error("Renderer owner is no longer alive");
+            }else if(std::string(argv[i])=="--lab-media-metadata"){setenv("WALLPAPER_LAB_MEDIA_METADATA","1",1);
+            }else if(std::string(argv[i])=="--lab-web-network"){setenv("WALLPAPER_LAB_WEB_NETWORK","1",1);
             }else if(std::string(argv[i])=="--lab-hidden"){setenv("WALLPAPER_LAB_HIDDEN_RENDER","1",1);
             }else if(std::string(argv[i])=="--lab-lightweight"){
                 setenv("WALLPAPER_LAB_LIGHTWEIGHT","1",1);

@@ -8,9 +8,43 @@ outside Git under `local/` or isolated XDG directories.
 
 ## Current beta baseline
 
-The current version is **0.31.1-beta.1**. Earlier 1.x–2.x labels below identify
+The current source version is **0.32.0-beta.1**. Earlier 1.x–2.x labels below identify
 historical development snapshots, not stable support guarantees. Current scope,
 known issues and release criteria are tracked in [beta status](../docs/STATUS.md).
+
+## Library, renderer and open-source readiness — 2026-12-26
+
+Tested on Arch x86_64 with an NVIDIA GPU under Wayland. Tests used isolated
+HOME/XDG paths and synthetic projects. X11 input checks used a separate Xvfb
+server with software rendering. No system login, desktop assignment, global
+shortcut or real autostart entry was changed.
+
+| Area | Observed result |
+| --- | --- |
+| Native tests | All 31 CTest cases passed in Release and again with Clang AddressSanitizer and UndefinedBehaviorSanitizer on application code. Leak detection was disabled. The prebuilt renderer dependencies were outside sanitizer coverage. |
+| Library views | Twelve gallery fixtures passed, including empty, one-item, multilingual and 1,000-item catalogs. The hidden UI smoke run captured 12 stages. |
+| Input | Reproduced dropped quick clicks, then verified four rapid selections in each new view. Right-click, Escape, settings persistence, 1000 × 720 resizing, keyboard wraparound and translated section search passed. |
+| Languages, themes and fonts | 631 messages across 22 locales had no missing glyphs with installed fallback fonts. A rotating set of 38 screenshots covered 38 palettes, all 22 locales, four views and all 35 menu choices in the isolated profile. This is pair sampling, not every possible combination. |
+| Accessibility | Pango bidirectional editing, grapheme selection, focus and press cancellation passed. The preference tests cover 1,064 foreground/background cases on opaque surfaces. There was no screen-reader certification, native-speaker review or contrast guarantee over user artwork. |
+| Graphics | Five scales/limits each for Web and video preserved all four corner colors. Two Web policy fixtures loaded local CSS, JavaScript and JSON with Unicode and spaces. CSP enforcement and the HTTPS/WSS opt-in were verified without network traffic. Four login still sizes passed. |
+| Storage | Local import, deduplication, source preservation, path changes, owner-only JSON and hook logs, and helper timeout/output limits passed. |
+| Optional integrations | Private D-Bus media, mocked awww/upgrade handoff, Caelestia palette generation and fixture-based login deployment passed. No live Steam download, real PAM, cold boot, physical hotplug, suspend or vendor-driver matrix was exercised. |
+
+See [renderer and idle measurements](../docs/RENDERER_AND_IDLE_CHECKS.md) and
+[installer checks](../docs/PACKAGING_TEST_RESULTS.md). The unresolved compositor
+teardown report and remaining release checks are in [Status](../docs/STATUS.md).
+
+Reproduce the opt-in display checks in a disposable test session with the
+matching engine and runtime libraries. The last command requires Xvfb,
+xauth and xdotool and launches a private server.
+
+```sh
+python3 tests/gallery_graphics.py --app build/wallpaper-lab --output local/gallery --matrix
+python3 tests/i18n_rendering.py --output local/languages
+python3 tests/quality_graphics.py --app build/wallpaper-lab --output local/quality
+python3 tests/web_resources_graphics.py --app build/wallpaper-lab --output local/web
+python3 tests/library_input.py --app build/wallpaper-lab --output local/input
+```
 
 ## Wayland desktop layer integration — 2026-12-26 (PR #7)
 

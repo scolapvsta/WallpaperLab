@@ -36,7 +36,10 @@ def close_popup(w):
     proc=pathlib.Path('/proc')/str(w['pid'])
     if not proc.exists():return
     identity=(os.readlink(proc/'exe'),(proc/'stat').read_text().rsplit(')',1)[1].split()[19])
-    if identity[0]!=str(home/'.local/share/wallpaper-lab/runtime/wallpaper-lab'):return
+    data=pathlib.Path(os.environ.get('XDG_DATA_HOME') or pathlib.Path.home()/'.local/share')/'wallpaper-lab'
+    receipt=data/'installation.json'
+    runtime=pathlib.Path(json.loads(receipt.read_text())['runtime']) if receipt.exists() else pathlib.Path.home()/'.local/share/wallpaper-lab/runtime'
+    if identity[0]!=str(runtime/'wallpaper-lab'):return
     if identity==(os.readlink(proc/'exe'),(proc/'stat').read_text().rsplit(')',1)[1].split()[19]):run('hyprctl','eval',f'hl.dispatch(hl.dsp.window.close({{window="pid:{w["pid"]}"}}))')
 original_settings=(config/'settings.json').read_bytes();original_carousel=(config/'carousel.json').read_bytes();before=status();assert before['alive']
 rows=json.loads(run(app,'--list'));valid={r['path'] for r in rows if not r['reason']};paths=[x for x in json.loads(original_carousel) if x in valid];assert len(paths)>=2
