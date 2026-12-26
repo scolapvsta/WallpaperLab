@@ -12,6 +12,30 @@ The current version is **0.31.1-beta.1**. Earlier 1.x–2.x labels below identif
 historical development snapshots, not stable support guarantees. Current scope,
 known issues and release criteria are tracked in [beta status](../docs/STATUS.md).
 
+## Wayland desktop layer integration — 2026-12-26 (PR #7)
+
+- The new native launch plan assertion failed on the 0.31.1-beta.1 baseline.
+  After integration, the rebuilt application passed all 25 CTest cases and
+  the local media import test. The first run exceeded the Unix socket path
+  limit in login-auth. The full rerun used a shorter temporary directory.
+  Catalog, awww lifecycle and session settings also passed with ASan and
+  UBSan enabled for the application's C++ code.
+- On headless Sway with a simulated monitor listing and a real 640×360
+  Wayland output, a Quickshell widget on the bottom layer disappeared under
+  the baseline video after both `--apply` and `--restore`. With the patch,
+  Sway logged the wallpaper on the background layer both times. Captures
+  showed the widget and changing video frames. Stopping each renderer
+  released its process.
+- Video → image → video replacement passed with GLES2 and XWayland. The
+  image step timed out under software rendering when CEF could not initialize
+  its GPU process. Both builds kept the running wallpaper after rejecting a
+  malformed scene.
+- Separate pre-existing issue on both builds: applying a corrupt MP4 returned
+  success and replaced the previous renderer even though the decoder logged
+  an unrecognized file format.
+- This check used a test widget and local media. It did not exercise a live
+  Caelestia session, a physical monitor reconnect or the login screen.
+
 ## Application menu icon — 2026-12-23 (0.31.1-beta.1)
 
 - Reproduced the name-only icon entry in the beta installer test before
@@ -418,6 +442,18 @@ vary. No reboot, physical multi-display test or discrete GPU benchmark was run.
 - Tested on one Arch Linux x86_64 Hyprland display. No physical multi-monitor
   check, boot-time display-manager change or actual PAM sign-in was performed.
   Editor checks cover composition and capture, not every Workshop project.
+
+## Wayland desktop layer (2026-12-15)
+
+On headless Sway, a Quickshell widget on the bottom layer was visible before
+starting a local test video. With the published beta, both `--apply` and
+`--restore` covered the widget. With the patch, the widget stayed visible
+and video frames continued to change after each command. Sway reported the
+wallpaper on the bottom layer before the fix and the background layer after it.
+
+All 24 CTest checks passed, including the native and awww launch plans.
+The graphical check used a simulated monitor listing and a real Wayland
+surface. It did not exercise the login screen or a physical monitor reconnect.
 
 ## Consolidated beta — 2026-11-21 (0.25.0-beta.1)
 
