@@ -529,8 +529,11 @@ used if the distribution does not package these modules.
 
 Vibrant, Soft tones, Expressive and Faithful presets generate Material You colors
 with automatic/dark/light brightness. Vibrant is the default. A light surface
-tint makes the seed visible in bars and widgets. Output uses the existing
-`dynamic/default` schema without replacing Caelestia package files.
+tint makes the seed visible in bars and widgets. The generator supplies the
+complete palette required by Caelestia Shell 2.7. Older generators can leave
+the bar unchanged because the shell replaces incomplete palettes with colors
+from its own wallpaper. After updating Wallpaper Studio, reselect the color
+source with the command above to refresh the current wallpaper's colors.
 
 The app samples the actual rendered frame, including crop and adjustments, and
 falls back to the project thumbnail if unavailable. Updates occur on wallpaper

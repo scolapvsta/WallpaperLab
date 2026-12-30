@@ -160,6 +160,9 @@ add_test(NAME i18n-source-coverage COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURREN
 add_executable(caelestia-integration-test tests/caelestia_integration_test.cpp $<TARGET_OBJECTS:studio-catalog>)
 target_include_directories(caelestia-integration-test PRIVATE src vendor/engine/src/External/json/include)
 add_test(NAME caelestia-integration COMMAND caelestia-integration-test)
+add_test(NAME caelestia-palette COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/tests/caelestia_palette_test.py"
+         --helper "${CMAKE_CURRENT_BINARY_DIR}/caelestia_palette.py" --output "${CMAKE_CURRENT_BINARY_DIR}/palette-test")
+set_tests_properties(caelestia-palette PROPERTIES SKIP_RETURN_CODE 77)
 
 add_executable(transition-state-graphics-test tests/transition_state_graphics_test.cpp)
 target_include_directories(transition-state-graphics-test PRIVATE vendor/engine/src vendor/engine/src/External/json/include)

@@ -225,9 +225,13 @@ the shell is installed separately.
 
 The controller requests a fresh frame from its own verified renderer, writes a
 temporary PPM and removes it after generation. If unavailable, it uses the project
-thumbnail. Surface/background roles get a restrained seed tint. Publication uses
-`dynamic/default` for shell compatibility; it does not populate the static
-wallpaper browser or change Caelestia package files.
+thumbnail. Surface/background roles get a restrained seed tint. Caelestia Shell
+2.7 validates all 95 roles before accepting the palette. The generator adds
+British-spelling aliases for Material palette keys, semantic colors, named
+accents, terminal colors and KDE roles. Native Caelestia uses the preset as
+the dynamic scheme's `flavour`. When the legacy Python module is present,
+the generator keeps `flavour: default` with a separate `variant`. This path
+does not populate the static wallpaper browser or change Caelestia package files.
 
 Before publishing `scheme.json`, the callback rechecks enablement, active project,
 variant and brightness mode under `ControllerLock`. Late results are discarded

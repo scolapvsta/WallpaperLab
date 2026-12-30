@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Optional Material You palette generator. No shell, dotfiles or services installed."""
-import argparse, collections, json, os, pathlib, sys
+import argparse, collections, importlib.util, json, os, pathlib, sys
 
 
 def imports():
@@ -21,6 +21,36 @@ def prepare():
     presets = {'vibrant': 'Vivace', 'tonalspot': 'Toni morbidi', 'expressive': 'Espressiva', 'fidelity': 'Fedele al wallpaper'}
     (base / 'presets.json').write_text(json.dumps(presets))
     return sys.executable
+
+
+def complete_shell_colours(colours, dark, Hct):
+    # Caelestia 2.7 validates every role before accepting the bar colours.
+    # Keep Material's original keys for older readers.
+    for role in ('primary', 'secondary', 'tertiary', 'neutral', 'neutralVariant', 'error'):
+        colours[role + 'PaletteKeyColour'] = colours[role + 'PaletteKeyColor']
+
+    def accent(hue, tone, chroma=45):
+        return f'{Hct.from_hct(hue, chroma, tone).to_int() & 0xffffff:06x}'
+
+    # Keep semantic hues recognizable against both light and dark surfaces.
+    hues = {'rosewater': 35, 'flamingo': 10, 'pink': 350, 'mauve': 310,
+            'red': 25, 'maroon': 15, 'peach': 55, 'yellow': 95, 'green': 145,
+            'teal': 180, 'sky': 210, 'sapphire': 235, 'blue': 265, 'lavender': 290}
+    for name, hue in hues.items():
+        colours[name] = accent(hue, 80 if dark else 40)
+    for name, tone in zip(('success', 'onSuccess', 'successContainer', 'onSuccessContainer'),
+                          (80, 20, 30, 90) if dark else (40, 100, 90, 10)):
+        colours[name] = accent(hues['green'], tone, 30)
+
+    for i, name in enumerate(('red', 'green', 'yellow', 'blue', 'mauve', 'teal'), 1):
+        colours[f'term{i}'] = colours[name]
+        colours[f'term{i+8}'] = accent(hues[name], 90 if dark else 30)
+    colours.update(term0=colours['surface'], term7=colours['onSurfaceVariant'],
+                   term8=colours['outline'], term15=colours['onSurface'])
+    for key, name in [('klink', 'blue'), ('kvisited', 'mauve'), ('knegative', 'red'),
+                      ('kneutral', 'peach'), ('kpositive', 'green')]:
+        colours[key] = colours[name]
+        colours[key + 'Selection'] = accent(hues[name], 20 if dark else 95)
 
 
 def palette(file, variant, mode, tint):
@@ -55,7 +85,10 @@ def palette(file, variant, mode, tint):
     aliases = {'base':'surface','mantle':'surfaceContainerLow','crust':'surfaceContainerLowest','text':'onSurface','subtext1':'onSurfaceVariant','subtext0':'outline','surface0':'surfaceContainer','surface1':'surfaceContainerHigh','surface2':'surfaceContainerHighest','overlay0':'outlineVariant','overlay1':'outline','overlay2':'onSurfaceVariant'}
     for name, role in aliases.items():
         if role in colours: colours[name] = colours[role]
-    return {'name':'dynamic','flavour':'default','mode':mode,'variant':variant,'colours':colours}
+    complete_shell_colours(colours, mode == 'dark', Hct)
+    # The legacy Python CLI stores the variant separately from the flavour.
+    flavour = 'default' if importlib.util.find_spec('caelestia') else variant
+    return {'name':'dynamic','flavour':flavour,'mode':mode,'variant':variant,'colours':colours}
 
 
 if __name__ == '__main__':

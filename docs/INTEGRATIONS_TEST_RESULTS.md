@@ -1,3 +1,24 @@
+# Caelestia Shell 2.7 palette validation — 2026-12-30
+
+Tested the updated helper with Wallpaper Studio 0.34.0-beta.7 on Arch Linux,
+Hyprland, Caelestia Shell 2.7.0, libcaelestia 0.1.0 and materialyoucolor 3.0.4.
+
+- Before the fix, the native parser rejected the published scheme. It lacked
+  50 of 95 required roles. The shell logged a regeneration from its default
+  wallpaper and overwrote the file despite a successful controller write.
+- The new CTest palette check failed on the original generator. After the fix,
+  all 37 CTest checks passed, including catalog, publication/restore, awww
+  lifecycle and CLI parity. The installed native parser accepted 24 generated
+  schemes across two input colors, four presets and three brightness settings.
+  Each preset resolved to a valid dynamic flavour.
+- Refreshing the selected source with the existing renderer changed the bar
+  from blue to pink on both 2560 × 1440 and 1920 × 1080 outputs at scale 1.
+  The shell retained the published scheme without new regeneration warnings.
+  All 71 previous color values, renderer identity and settings were preserved.
+- The installed lifecycle check found 142 entries, opened scene and video
+  previews and preserved an unrelated process. No desktop replacement was
+  requested. A legacy Python Caelestia installation was not tested live.
+
 # Shared Integrations UI validation — 2026-11-19
 
 Development version: 1.2.1. Arch Linux x86_64 / Hyprland Wayland.
