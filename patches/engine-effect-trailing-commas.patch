@@ -1,0 +1,48 @@
+diff --git a/src/WallpaperEngine/Data/Parsers/EffectParser.cpp b/src/WallpaperEngine/Data/Parsers/EffectParser.cpp
+index d3d9450..9222ef2 100644
+--- a/src/WallpaperEngine/Data/Parsers/EffectParser.cpp
++++ b/src/WallpaperEngine/Data/Parsers/EffectParser.cpp
+@@ -7,11 +7,42 @@
+ #include "WallpaperEngine/Data/Model/Project.h"
+ #include "WallpaperEngine/FileSystem/Container.h"
+ 
++#include <string_view>
++
+ using namespace WallpaperEngine::Data::Parsers;
+ using namespace WallpaperEngine::Data::Model;
+ 
++static JSON parseEffectJson (std::string source) {
++    auto parsed = JSON::parse (source, nullptr, false);
++    if (!parsed.is_discarded ()) {
++        return parsed;
++    }
++
++    // Replace trailing commas with spaces to keep error offsets in the original effect file.
++    constexpr auto whitespace = " \t\r\n";
++    constexpr std::string_view separators = "[{,:";
++    bool quoted = false;
++    for (size_t i = 0; i < source.size (); ++i) {
++        if (quoted && source[i] == '\\') {
++            ++i;
++        } else if (source[i] == '"') {
++            quoted = !quoted;
++        } else if (!quoted && source[i] == ',' && i > 0) {
++            const auto next = source.find_first_not_of (whitespace, i + 1);
++            if (next == std::string::npos || (source[next] != ']' && source[next] != '}')) {
++                continue;
++            }
++            const auto prev = source.find_last_not_of (whitespace, i - 1);
++            if (prev != std::string::npos && separators.find (source[prev]) == std::string_view::npos) {
++                source[i] = ' ';
++            }
++        }
++    }
++    return JSON::parse (source);
++}
++
+ EffectUniquePtr EffectParser::load (const Project& project, const std::string& filename) {
+-    const auto effectJson = JSON::parse (project.assetLocator->readString (filename));
++    const auto effectJson = parseEffectJson (project.assetLocator->readString (filename));
+ 
+     return parse (effectJson, project);
+ }

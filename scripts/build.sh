@@ -37,7 +37,8 @@ python3 scripts/apply-patch-series.py vendor/engine \
     patches/engine-web-isolation.patch \
     patches/engine-particle-shader-includes.patch \
     patches/engine-video-cadence.patch \
-    patches/engine-native-image.patch
+    patches/engine-native-image.patch \
+    patches/engine-effect-trailing-commas.patch
 python3 scripts/apply-patch-series.py vendor/raylib patches/raylib-app-id.patch patches/raylib-idle-wait.patch patches/raylib-input-edges.patch patches/raylib-window-init.patch patches/raylib-idle-deadline.patch \
     patches/raylib-wheel-accumulation.patch
 prefix_args=()

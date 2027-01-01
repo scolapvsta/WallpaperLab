@@ -343,6 +343,9 @@ Standalone Workshop videos play directly from their downloaded folders.
 Scenes, web projects and presets still require the shared assets from a
 Wallpaper Engine installation in a Steam library.
 
+Studio accepts trailing commas in scene effect files without changing the
+download. Other JSON errors can still prevent a scene from starting.
+
 Keep Steam running with an account that owns Wallpaper Engine. Catalog queries
 and downloads use that client; the app does not collect passwords or cookies.
 Filters, sorting, author and search text trigger queries after a short delay.

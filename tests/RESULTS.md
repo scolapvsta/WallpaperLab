@@ -12,6 +12,19 @@ The current source version is **0.34.0-beta.7**. Earlier 1.x–2.x labels below 
 historical development snapshots, not stable support guarantees. Current scope,
 known issues and release criteria are tracked in [beta status](../docs/STATUS.md).
 
+## Scene effect files with trailing commas
+
+The new scene-parser case reproduced the failure on the unpatched engine.
+With the fix, all 36 Release CTest cases passed on Arch Linux. The test
+checks nested trailing commas, escaped quotes and backslashes, literal
+commas inside strings, and rejection of missing values and separators.
+
+On an isolated 1920×1080 Wayland display, the same unmodified Workshop
+package failed at the end of a dependency array before the patch and
+rendered with it. The scene responded to a test signal on a virtual audio
+output. Native preview, scene replacement and keeping the previous renderer
+after a failed launch also passed.
+
 ## Wallpaper Studio 0.34.0-beta.7
 
 Release commit `dee0e77` passed all 36 local Release CTest cases on Arch

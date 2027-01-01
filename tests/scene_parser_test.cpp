@@ -1,4 +1,7 @@
 #include "WallpaperEngine/Data/Parsers/ProjectParser.h"
+#include "WallpaperEngine/Data/Parsers/EffectParser.h"
+#include "WallpaperEngine/Data/Model/Effect.h"
+#include "WallpaperEngine/Data/Model/Material.h"
 #include "WallpaperEngine/Data/Model/StillImage.h"
 #include "WallpaperEngine/Data/Parsers/ObjectParser.h"
 #include "WallpaperEngine/Data/Parsers/PropertyParser.h"
@@ -13,6 +16,32 @@ using WallpaperEngine::Data::JSON::JSON;
 using namespace WallpaperEngine::Data::Model;
 using WallpaperEngine::Data::Parsers::ObjectParser;
 static void check(bool ok) { if (!ok) throw std::runtime_error("Scene parser regression"); }
+static void checkEffectJson() {
+    auto load = [](const std::string& source) {
+        auto files = std::make_unique<WallpaperEngine::FileSystem::Container>();
+        files->getVFS().add("effect.json", source);
+        Project project{};
+        project.assetLocator = std::make_unique<WallpaperEngine::Assets::AssetLocator>(std::move(files));
+        return WallpaperEngine::Data::Parsers::EffectParser::load(project, "effect.json");
+    };
+    check(load(R"({"name":"plain","passes":[]})")->name == "plain");
+    auto effect = load(R"({
+        "name": "quoted \",] and ,} and \\",
+        "dependencies": ["first.frag", "last.vert",
+        ],
+        "passes": [{"target": "buffer",},],
+    })");
+    check(effect->name == "quoted \",] and ,} and \\");
+    check(effect->dependencies == std::vector<std::string>{"first.frag", "last.vert"});
+    check(effect->passes.size() == 1 && effect->passes.front()->target == "buffer");
+    for (auto invalid : {R"({"passes":[,]})", R"({"passes":[{},,]})", R"({"passes":[{,}]})",
+                         R"({"passes":[],"name":,})", R"({"passes":[] "name":"missing comma"})"}) {
+        try { load(invalid); }
+        catch (const JSON::parse_error&) { continue; }
+        throw std::runtime_error("Accepted malformed effect JSON");
+    }
+}
+
 static void checkLocalImages() {
     using namespace std::string_literals;
     const auto png = "\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\1\0\0\0\1\x08\x02\0\0\0\0\0\0\0"s;
@@ -57,6 +86,7 @@ static void checkLocalImages() {
     check(!native("../media.png", png + idat));
 }
 int main() {
+    checkEffectJson();
     checkLocalImages();
     Project project {};
     JSON object = {{"id",1},{"name","Text"},{"text",""},{"size","2 2"},{"padding","32.00000 16.00000"},{"visible",false}};

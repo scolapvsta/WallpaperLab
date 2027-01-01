@@ -50,7 +50,8 @@
     "patches/raylib-wheel-accumulation.patch": "7eead0a6aa54b9fd7bac32fe54293f48996c5052469a0e7f2b070ee14890ed58",
     "patches/engine-particle-shader-includes.patch": "b6382ff8dd9a58838d3e4ed37a577d11ccb6752b4be7159a59b31bbb75ababb1",
     "patches/engine-video-cadence.patch": "e5e2fb9685d1c251b8cc843e4ffab956c1f9b14176ab4987c7d26479d800bb2b",
-    "patches/engine-native-image.patch": "fa1c59a00e018ac8bb4d01bddabd9bf7ffacb4672222c88c2c1a5eecbe61dc4f"
+    "patches/engine-native-image.patch": "fa1c59a00e018ac8bb4d01bddabd9bf7ffacb4672222c88c2c1a5eecbe61dc4f",
+    "patches/engine-effect-trailing-commas.patch": "a3ff0b35925a258146e1abe78ed6fe2b90617dcaeb3b4dcf176b653449e0d9c0"
   },
   "runtime": "single application executable plus separately built engine shared library",
   "portable_dependencies": "local development prefix, not committed",
