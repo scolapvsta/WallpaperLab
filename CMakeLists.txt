@@ -150,6 +150,11 @@ add_executable(render-gpu-test tests/render_gpu_test.cpp)
 target_include_directories(render-gpu-test PRIVATE src)
 add_test(NAME render-gpu COMMAND render-gpu-test)
 
+add_executable(systemd-scope-test tests/systemd_scope_test.cpp)
+target_include_directories(systemd-scope-test PRIVATE src)
+target_link_libraries(systemd-scope-test PRIVATE dl)
+add_test(NAME systemd-scope COMMAND systemd-scope-test)
+
 # Explicit desktop test only: needs an unlocked compositor, never part of CTest.
 add_executable(text-cache-graphics-test tests/text_cache_graphics_test.c)
 target_include_directories(text-cache-graphics-test PRIVATE src)

@@ -66,6 +66,13 @@ Selecting an already active project is a no-op; property changes requiring reloa
 explicitly request a forced start. Before signaling any process, its identity
 must match the recorded PID/start/executable.
 
+Desktop renderers (`--render` with `--layer background` and `--awww-render`)
+move themselves into a transient systemd user scope under `app.slice` before
+initializing graphics or writing readiness files, using `libsystemd.so.0` when
+a user systemd manager is reachable. Closing a terminal, installer, or caller
+scope therefore does not terminate the active wallpaper, while previews and
+non-systemd environments keep the `POSIX_SPAWN_SETSID` path.
+
 ## Transition capture and handoff
 
 The inspector requests reduced frames through `request.json` and receives

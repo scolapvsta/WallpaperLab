@@ -6,6 +6,7 @@
 #include "workshop.hpp"
 #include "catalog.hpp"
 #include "process_identity.hpp"
+#include "systemd_scope.hpp"
 #include "preferences.hpp"
 #include "autostart.hpp"
 #include "session_capture.hpp"
@@ -1211,11 +1212,13 @@ int main(int argc,char**argv) {
         if(argc>1&&std::string(argv[1])=="--status"){auto p=running();bool alive=owned(p);if(p.contains("outputs"))for(auto& [name,child]:p["outputs"].items())alive=alive||owned(child);p["alive"]=alive;std::cout<<p.dump(2)<<'\n';return 0;}
         if(argc>1&&std::string(argv[1])=="--awww-render"){
             if(argc!=5||std::string(argv[2])!="--ready-file")throw std::runtime_error("Invalid awww session arguments");
+            studio::detachToUserScope();
             return awwwMain(json::parse(argv[4]).get<std::vector<std::string>>(),argv[3]);
         }
         if(argc>2&&(std::string(argv[1])=="--login-preview"||std::string(argv[1])=="--login-greeter"))return loginRun(argv[2],std::string(argv[1])=="--login-preview",argc>3&&std::string(argv[3])=="--window",argc>4?argv[4]:"");
         for(int i=1;i<argc;++i)if(std::string(argv[i]).starts_with("--type="))return engineMain(argc,argv,"");
         if(argc>1&&std::string(argv[1])=="--render") {
+            if(studio::isDesktopRenderArgs(argc,argv))studio::detachToUserScope();
             std::string ready;std::vector<char*> av={argv[0]};
             for(int i=2;i<argc;++i){if(std::string(argv[i])=="--ready-file"&&i+1<argc)ready=argv[++i];else av.push_back(argv[i]);}
             int count=av.size();av.push_back(nullptr);return engineMain(count,av.data(),ready);
